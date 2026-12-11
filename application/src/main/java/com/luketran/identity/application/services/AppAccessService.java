@@ -50,7 +50,6 @@ public class AppAccessService implements com.luketran.identity.application.inter
 
         // 4. Create AppAccess
         AppAccess access = new AppAccess();
-        access.setId(UUID.randomUUID());
         access.setAccountId(input.getAccountId());
         access.setAppId(app.getId());
         access.setRoleId(roleId);

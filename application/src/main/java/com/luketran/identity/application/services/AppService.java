@@ -28,7 +28,6 @@ public class AppService implements com.luketran.identity.application.interfaces.
     @Transactional
     public UUID create(AppCreateRequest input) {
         App app = new App();
-        app.setId(UUID.randomUUID());
         app.setCode(input.getCode());
         app.setName(input.getName());
         app.setDescription(input.getDescription());
