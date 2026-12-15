@@ -77,6 +77,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception ex) {
+        // Let ExceptionTranslationFilter handle denials from method security.
+        if (ex instanceof org.springframework.security.access.AccessDeniedException denied) {
+            throw denied;
+        }
+
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.error("INTERNAL_ERROR", "An unexpected error occurred"));
