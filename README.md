@@ -21,84 +21,41 @@ A **Identity & Access Management (IAM)** microservice built with Java Spring Boo
 
 | Concern | Technology |
 |---------|-----------|
-| Framework | Spring Boot 3.5 (Java 21) |
-| Security | Spring Security 6 + JJWT 0.12.6 (HMAC-SHA256) |
+| Framework | Spring Boot 4.0.9 (Java 21) |
+| Security | Spring Security 7 + JJWT 0.12.6 (HMAC-SHA256) |
 | Database | PostgreSQL |
 | ORM | Spring Data JPA / Hibernate |
 | Migration | Flyway |
 | Validation | Jakarta Bean Validation |
 | Mapping | MapStruct 1.6 (compile-time) |
-| API Docs | SpringDoc OpenAPI 2.8 (Swagger UI) |
-| Build | Maven (multi-module) |
+| API Docs | SpringDoc OpenAPI 3.0.3 (Swagger UI) |
+| Build | Maven (single module) |
 
 ---
 
 ## Architecture
 
-The project follows **Clean Architecture** with 4 Maven modules:
-
-```
-+-----------------------------------------------------------------+
-|                           webapi                                 |
-|  Controllers, Security Config, JWT Filter, Spring Boot entry    |
-|  (Assembly module - builds executable JAR)                      |
-+-----------------------------------------------------------------+
-|         application            |        infrastructure           |
-|  Services, DTOs, Use Cases     | JPA Entities, Repositories     |
-|  Business logic orchestration  | MapStruct Mappers, Migrations  |
-+-----------------------------------------------------------------+
-|                           domain                                |
-|  Pure POJOs, Enums, Exceptions, Repository Interfaces (Ports)   |
-|  ZERO framework dependency                                      |
-+-----------------------------------------------------------------+
-```
-
-**Dependency direction** (outer -> inner, never reverse):
-
-```
-webapi  ->  application  ->  domain
-webapi  ->  infrastructure  ->  domain
-```
-
----
+A single Maven project builds the executable Spring Boot JAR. The four existing packages share a classpath. Maven no longer enforces dependencies between layers.
 
 ## Project Structure
 
-```
+```text
 identity-service/
-+-- pom.xml                          # Parent POM (version management)
-|
-+-- domain/                          # Core business layer
-|   +-- entities/                    # Account, App, AppRole, AppAccess, etc.
-|   +-- enums/                       # AuthFieldType, SettingCode
-|   +-- exceptions/                  # Business exceptions
-|   +-- repositories/                # Port interfaces
-|
-+-- application/                     # Use case layer
-|   +-- services/                    # IdentityService, AccountService, etc.
-|   +-- interfaces/                  # Service contracts
-|   +-- dto/request/                 # LoginPasswordRequest, AccountFilterRequest, etc.
-|   +-- dto/response/                # ApiResponse, PageResponse, TokenDataResponse, etc.
-|   +-- helpers/                     # PasswordHelper, ScopeHelper, RandomHelper
-|
-+-- infrastructure/                  # Persistence & external adapters
-|   +-- persistence/entities/        # JPA entities (@Entity, @Table)
-|   +-- persistence/mappers/         # MapStruct mappers (Domain <-> JPA)
-|   +-- persistence/jpa/             # Spring Data JPA repositories
-|   +-- persistence/adapters/        # Port implementations
-|   +-- persistence/converters/      # JPA AttributeConverters
-|   +-- security/                    # TokenServiceImpl
-|   +-- resources/db/migration/      # Flyway SQL migrations (V1-V4)
-|
-+-- webapi/                          # Presentation & assembly
-|   +-- controller/common/           # IdentityController (public endpoints)
-|   +-- controller/admin/            # AdminAccountController (admin endpoints)
-|   +-- security/                    # JwtAuthenticationFilter
-|   +-- config/                      # SecurityConfig
-|   +-- exception/                   # GlobalExceptionHandler
-|
-+-- docs/                            # API implementation checklist
++-- pom.xml
++-- src/main/java/com/luketran/identity/
+|   +-- domain/             # Business objects and repository interfaces
+|   +-- application/        # Services, DTOs and helpers
+|   +-- infrastructure/     # JPA, MapStruct and token implementation
+|   +-- webapi/             # Main, controllers and security configuration
++-- src/main/resources/
+|   +-- application.yaml
+|   +-- db/migration/       # Flyway V1-V7
++-- src/test/java/
++-- verify-identity.ps1
++-- docs/
 ```
+
+See the [refactoring plan](docs/REFACTOR_DECISIONS.md) for the target package structure.
 
 ---
 
@@ -237,14 +194,8 @@ docker run -d --name pg-identity \
   -e POSTGRES_PASSWORD=admin \
   -p 5432:5432 postgres:16
 
-# 2. Build all modules (required for multi-module)
-mvn clean install -DskipTests
-
-# 3. Run database migrations
-mvn flyway:migrate -pl :infrastructure -Dflyway.password=admin
-
-# 4. Start the application
-mvn spring-boot:run -pl :webapi
+# 2. Run from the repository root. Flyway applies migrations on startup.
+mvn spring-boot:run
 ```
 
 ### Access
@@ -254,13 +205,13 @@ mvn spring-boot:run -pl :webapi
 ### Build Commands
 
 ```bash
-mvn clean install -DskipTests         # Build + install all modules (required before run)
-mvn spring-boot:run -pl :webapi       # Start application
-mvn flyway:migrate -pl :infrastructure -Dflyway.password=xxx  # Apply migrations
-mvn dependency:tree -pl webapi        # Check dependency tree
+mvn clean package -DskipTests
+java -jar target/identity-service-0.0.1-SNAPSHOT.jar
+mvn dependency:tree
 ```
 
-**Important:** Always use `mvn clean install` (not just `compile`) before running. Multi-module projects need JARs installed to local repo for cross-module resolution.
+On Windows, run `./verify-identity.ps1` in PowerShell for the full build and HTTP integration tests. The script creates a temporary PostgreSQL cluster, runs `mvn clean verify`, then stops and removes the cluster. Use `-PgBin` to override the PostgreSQL 18 binary directory.
+
 
 ---
 

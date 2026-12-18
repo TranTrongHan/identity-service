@@ -31,7 +31,7 @@ try {
     $env:PGPASSWORD = $oldPgPassword
     & mvn.cmd -B -ntp clean verify
     if ($LASTEXITCODE) { throw 'Maven verification failed' }
-    $report = 'webapi/target/surefire-reports/TEST-com.luketran.identity.webapi.IdentityIntegrationTest.xml'
+    $report = 'target/surefire-reports/TEST-com.luketran.identity.webapi.IdentityIntegrationTest.xml'
     $suite = ([xml](Get-Content -Raw -LiteralPath $report)).testsuite
     if ([int]$suite.tests -lt 1 -or [int]$suite.skipped -gt 0) { throw 'Integration tests did not all run' }
 } finally {

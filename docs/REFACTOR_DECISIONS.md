@@ -1,0 +1,162 @@
+# Quyết định kỹ thuật cho đợt refactor Identity Service
+
+**Trạng thái** — Kế hoạch đã được duyệt. Hoàn thành bước 1 trên nhánh `codex/simplify-identity-service`. Bước tiếp theo là chuyển nghiệp vụ App sang package theo tầng.
+
+**Kết quả bước 1** — Gộp thành một POM và giữ nguyên nội dung 162 file nguồn, tài nguyên và test. `verify-identity.ps1` đạt 13/13 test, gồm 7 test HTTP. Chạy trực tiếp JAR trên PostgreSQL tạm đã áp dụng V1–V7 và trả về OpenAPI có `POST /Identity/Login/Password`. Database mới cho baseline ở bước 4 chưa được tạo.
+
+Khi chuyển mapper ở bước 3, rà soát bốn cảnh báo MapStruct về `deletedAt` trong AccountAuthMapper, AppGoogleStateMapper, ResetPasswordRequestMapper và `account` trong AppAccessMapper.
+
+Mục tiêu là giảm số lớp phải sửa khi thêm nghiệp vụ, dùng lại các thành phần chung của Hantran và vận hành Identity như dịch vụ xác thực tập trung cho nhiều ứng dụng. Các mục 1–5 ghi lại hành vi đã thống nhất. Cây thư mục, tên migration và cách chia commit là đề xuất triển khai. Mục 6–7 mô tả thứ tự thực hiện và cách nghiệm thu.
+
+## 1. Phạm vi và kiến trúc
+
+- Refactor repo Git chính `D:\Microservices\identity-service`, giữ lịch sử Git. Giữ nguyên project thử nghiệm `single-module/identity-service`.
+- Mốc đối chiếu là commit `57e9315`, Java 21, Spring Boot 4.0.9 và PostgreSQL. Lần chạy `verify-identity.ps1` tại mốc này đạt 13/13 test, gồm 7 test HTTP.
+- Gộp `domain`, `application`, `infrastructure` và `webapi` thành một module Maven, một `pom.xml` ở gốc và một JAR chạy được.
+- Tổ chức package theo tầng theo [bài viết của Kamlesh Patil](https://dev.to/kamlesh_patil/spring-boot-project-structure-best-practices-used-in-production-4h85). Hantran vẫn là thư viện multi-module độc lập. Identity sử dụng các artifact qua Maven dependency.
+
+### Cấu trúc đích
+
+```text
+identity-service/
+├── pom.xml
+├── verify-identity.ps1
+├── docs/
+└── src/
+    ├── main/
+    │   ├── java/com/luketran/identity/
+    │   │   ├── IdentityApplication.java
+    │   │   ├── controller/admin/AdminAppController.java
+    │   │   ├── controller/common/IdentityController.java
+    │   │   ├── controller/SetupController.java
+    │   │   ├── service/AppService.java
+    │   │   ├── service/impl/AppServiceImpl.java
+    │   │   ├── repository/AppRepository.java
+    │   │   ├── entity/App.java
+    │   │   ├── dto/request/AppUpdateRequest.java
+    │   │   ├── dto/response/AppDataResponse.java
+    │   │   ├── config/
+    │   │   ├── security/
+    │   │   └── exception/
+    │   └── resources/db/migration/
+    └── test/java/com/luketran/identity/
+```
+
+Đặt lớp `@SpringBootApplication` ở package gốc để Spring tìm thấy các component, entity và repository bên dưới. Phân tầng bằng package giúp giữ luồng xử lý dễ theo dõi khi bỏ ranh giới biên dịch giữa bốn module. Khi review, kiểm tra controller chỉ gọi service và không truy cập trực tiếp repository.
+
+Ví dụ luồng cập nhật App đi từ Controller qua Service đến Spring Data JPA.
+
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| `controller.admin.AdminAppController` | Nhận request, kiểm tra đầu vào, trả response |
+| `service.AppService`, `service.impl.AppServiceImpl` | Định nghĩa nghiệp vụ, thực thi và quản lý transaction |
+| `repository.AppRepository`, `entity.App` | Truy vấn và ánh xạ dữ liệu, giữ quy tắc xóa mềm |
+| `dto.request`, `dto.response` | Tách hợp đồng HTTP khỏi entity, tránh lộ khóa ký |
+
+Hợp nhất Domain Entity và JPA Entity khi chúng biểu diễn cùng dữ liệu. Bỏ adapter và mapper dư thừa sau khi chuyển hết nơi sử dụng. Giữ mapping DTO khi cần. Đặt cấu hình, bảo mật và lỗi riêng của Identity trong `config`, `security` và `exception`.
+
+## 2. Tích hợp Hantran và thiết kế lại database
+
+Tích hợp cả bốn module trong cùng đợt refactor.
+
+| Artifact | Cách áp dụng |
+| --- | --- |
+| `hantran-boot-data` | Dùng `BaseEntity`, JPA auditing và `markDeleted` cho entity phù hợp. Repository lọc bản ghi còn hiệu lực. Giữ khóa chuỗi của Setting. |
+| `hantran-boot-core` | Dùng `ApiResponse` với `meta/data`. Chưa có client nên bỏ wrapper cũ trực tiếp. |
+| `hantran-boot-starter-web` | Dùng xử lý lỗi MVC chung cho validation và nghiệp vụ. Kiểm tra auditing vì Web kéo theo Data và Core. |
+| `hantran-boot-security` | Dùng Resource Server và handler 401/403 chung. Identity vẫn phụ trách đăng nhập, cấp và làm mới token. |
+
+**Thiết kế lại schema từ đầu** với baseline Flyway mới. Bao gồm quan hệ, ràng buộc, index, trường audit, `tokenVersion` và trạng thái khởi tạo. Không seed tài khoản root, mật khẩu hay khóa ký cố định trong SQL.
+
+### PostgreSQL và Flyway
+
+**Tạo database PostgreSQL mới, giữ nguyên database cũ.** Khi triển khai, cấu hình JDBC URL riêng cho Identity và kiểm tra đích của cả ứng dụng lẫn Flyway trước khi chạy migration. Giữ V1–V7 trong lịch sử Git. Khi chuyển baseline, chỉ đóng gói bộ migration mới trong JAR. Không chạy `clean`, `repair` hay migration mới trên database cũ. Không chuyển tài khoản, khóa ký hoặc phiên cũ trong đợt này.
+
+Đề xuất chia migration theo quan hệ phụ thuộc. Tạo bảng được tham chiếu trước hoặc thêm khóa ngoại sau khi cả hai bảng đã tồn tại.
+
+| Migration dự kiến | Nội dung |
+| --- | --- |
+| `V1__create_identity_tables.sql` | Account, thông tin đăng nhập, tokenVersion |
+| `V2__create_application_tables.sql` | App, mã ứng dụng duy nhất và cấu hình ký token |
+| `V3__create_authorization_tables.sql` | AppAccess, role, permission và ràng buộc liên kết |
+| `V4__create_session_tables.sql` | Phiên theo tài khoản và app, hạn phiên, yêu cầu đặt lại mật khẩu |
+| `V5__create_setup_and_settings_tables.sql` | Setting và một bản ghi trạng thái Setup chưa hoàn tất để khóa khi khởi tạo |
+| `V6__create_indexes.sql` | Index phục vụ tra cứu quyền, phiên và thu hồi theo tài khoản, tránh trùng index của ràng buộc duy nhất |
+
+Đề xuất dùng `Instant` và PostgreSQL `TIMESTAMPTZ` cho thời điểm audit và hạn phiên. Flyway quản lý DDL, Hibernate chạy `validate`. Nếu cần quay lại phiên bản cũ, dùng bản build cũ cùng cấu hình database cũ. Dữ liệu phát sinh trên database mới không tự đồng bộ về bản cũ.
+
+### Auditing
+
+Kế thừa `BaseEntity` của Hantran cho entity phù hợp để dùng chung UUID, thời điểm tạo, cập nhật và xóa mềm. Identity cung cấp một bean `AuditorAware<String>` để xác định người thực hiện. Bean mặc định của Hantran dùng `@ConditionalOnMissingBean` nên sẽ nhường chỗ. Tái sử dụng `CurrentUserProvider` và listener của Hantran.
+
+| Ngữ cảnh ghi dữ liệu | Giá trị cho createdBy khi tạo và updatedBy khi cập nhật |
+| --- | --- |
+| Request có JWT đã xác thực | UUID dạng chuỗi của người thực hiện, lấy từ claim `id`, kể cả khi admin sửa tài khoản khác |
+| Login hoặc refresh thành công | UUID của tài khoản vừa xác thực bằng thông tin đăng nhập hoặc phiên hợp lệ |
+| Tạo App, Account và AppAccess đầu tiên | `BOOTSTRAP` |
+| Tác vụ tự động của hệ thống | `SYSTEM` |
+
+Giữ ngữ cảnh audit đến khi JPA flush và dọn sau giao dịch. Không dùng `SYSTEM` làm giá trị mặc định cho mọi request ẩn danh. Khi cập nhật, giữ nguyên `createdBy`.
+
+## 3. Quản trị viên đầu tiên
+
+`POST /Setup/Initialize` gọi ba service trong một transaction để tạo app `IDENTITY`, tạo tài khoản có thông tin đăng nhập và cấp `AppAccess` với scope `admin`. Nếu một bước lỗi, rollback toàn bộ. Sau khi thành công, khóa endpoint và cho phép admin đăng nhập ngay. Các endpoint tạo dữ liệu thông thường dưới `/Admin/**` luôn yêu cầu quyền quản trị.
+
+### Bảo vệ Setup
+
+1. Mặc định tắt. Đề xuất dùng `IDENTITY_SETUP_ENABLED`, `IDENTITY_SETUP_SECRET` và `IDENTITY_SETUP_EXPIRES_AT`. Chỉ mở khi bật rõ ràng, có mã bí mật và thời hạn hợp lệ. Thiếu cấu hình hoặc quá hạn thì từ chối.
+2. Nhận mã qua header `X-Setup-Secret`. Body chứa `username`, `password` và `email` của admin đầu tiên. Không ghi mã, mật khẩu hay khóa ký vào log hoặc response.
+3. Trong giao dịch, khóa bản ghi trạng thái Setup rồi kiểm tra lại trạng thái. Tạo app với khóa ký tự sinh, tài khoản và quyền. Ghi trạng thái hoàn tất trong cùng giao dịch. Một request duy nhất có thể thành công. Khi rollback, có thể thử lại nếu mã còn hạn.
+4. Lưu trạng thái bền vững để restart hoặc xóa admin cũng không mở lại Setup. Ứng dụng phải khởi động được khi chưa có khóa ký và nhận khóa mới ngay sau khi commit.
+5. **Luôn ẩn endpoint khỏi Swagger UI và OpenAPI** bằng `@Hidden` trên phương thức khởi tạo. Kiểm tra secret, thời hạn và trạng thái với mọi lời gọi trực tiếp, kể cả khi Swagger bị tắt.
+
+## 4. Xác thực tập trung cho nhiều ứng dụng
+
+Mỗi app có khóa ký riêng. Xác minh chữ ký, issuer và hạn token theo app đã đăng ký. Bỏ ngoại lệ `bypassUserIds`.
+
+| Endpoint | Chính sách |
+| --- | --- |
+| `POST /Identity/Login/Password` | Xác thực thông tin đăng nhập và quyền truy cập app. |
+| `POST /Identity/RefreshToken` | Kiểm tra refresh token, phiên còn hiệu lực, tài khoản và app tương ứng. |
+| `POST /Setup/Initialize` | Kiểm tra riêng theo mục 3. |
+| `/Admin/**`, `/AppPermission/All`, `/AppRole/All` | Yêu cầu `iss=IDENTITY` và quyền `admin`. Thiếu token, sai issuer, sai chữ ký hoặc hết hạn trả 401. Thiếu quyền trả 403. Giữ Bearer challenge và JSON chung. |
+| `/Identity/ForceLogout` | App được phép dùng JWT hợp lệ để kiểm tra trạng thái của chính tài khoản trong token. |
+
+**Bỏ qua Bearer trên endpoint công khai**, kể cả khi access token đã hết hạn. Đề xuất dùng `SecurityFilterChain` riêng không bật xử lý Bearer, khớp chính xác HTTP method và đường dẫn. Chỉ đặt `permitAll()` vẫn có thể khiến bộ lọc xác thực xử lý Bearer trước khi xét quyền. Không dùng Bearer đi kèm để xác định tài khoản hoặc người ghi audit cho refresh.
+
+Rà soát thêm các route công khai hiện có cho Google và đặt lại mật khẩu, giữ kiểm tra riêng của từng luồng. Không mở theo wildcard `/Identity/**`. Chain bảo vệ dùng Resource Server và handler của Hantran. Đề xuất tra khóa theo app đã đăng ký khi xác minh JWT để hỗ trợ database trống. Từ chối issuer lạ và mọi truy cập quản trị khi chưa có app hợp lệ.
+
+## 5. Force Logout trên mọi ứng dụng và thiết bị
+
+- Dùng Token Versioning thay cờ logout đọc một lần. Login và refresh đưa phiên bản của tài khoản vào JWT. Không đưa ID session vào JWT vì ID này đang là refresh token.
+- Khi admin buộc đăng xuất, tăng `tokenVersion` và thu hồi mọi session của tài khoản trong cùng transaction. Refresh token cũ mất hiệu lực ngay.
+- Mọi phiên cũ có JWT còn hạn đều nhận `true` khi kiểm tra ForceLogout, kể cả khi thiết bị khác đã kiểm tra hoặc đăng nhập lại. Phiên mới nhận `false`.
+- Các service xác minh JWT cục bộ. Access token cũ vẫn có thể được chấp nhận đến khi hết hạn. Hoãn Redis đến khi cần kiểm tra thu hồi tức thời trên nhiều service.
+
+## 6. Lộ trình triển khai đề xuất
+
+Mỗi giai đoạn có một commit riêng sau khi kiểm chứng. Chạy `.\verify-identity.ps1` với PostgreSQL tạm sau từng giai đoạn. Giữ hành vi cũ trong ba bước đầu để tách lỗi di chuyển code khỏi thay đổi nghiệp vụ.
+
+| Bước | Thay đổi | Điều kiện chuyển bước |
+| --- | --- | --- |
+| 1. Gộp Maven | Chuyển source, test, resources về `src`, giữ package hiện tại. Hợp nhất dependency, annotation processor, plugin Spring Boot và Flyway. Sửa đường dẫn Surefire trong script. | Build từ root ra một JAR chạy được. Đối chiếu 13 test với V1–V7 trên PostgreSQL tạm. |
+| 2. Chuyển App làm mẫu | Đưa lớp khởi động về package gốc. Chuyển controller, service và repository. Hợp nhất App với AppJpaEntity, bỏ adapter dư thừa. | CRUD và xóa mềm đúng, DTO không lộ khóa ký. |
+| 3. Chuyển các nghiệp vụ còn lại | Chuyển Account, AppAccess, Role, Permission, Session và Setting theo từng nhóm. Sửa import, JPQL, mapper và test trước khi bỏ lớp cũ. | Không còn tham chiếu module cũ. Login, refresh, phân quyền và các luồng hiện có vẫn hoạt động. |
+| 4. Hantran Data và database mới | Chuyển entity, auditing, truy vấn, baseline Flyway và transaction Setup cùng nhau. Chuẩn bị tokenVersion và bảo vệ Setup ngay khi thêm endpoint. | Database trống khởi động được, Hibernate validate thành công, tạo admin một lần và đăng nhập ngay. |
+| 5. Hantran Core và Web | Thay wrapper cũ bằng meta/data, dùng xử lý lỗi chung. Cập nhật OpenAPI, ví dụ và test HTTP. | Kiểm tra response thành công, validation, lỗi nghiệp vụ và chỉ một bean auditor hoạt động. |
+| 6. Hantran Security | Tách chain công khai và bảo vệ, cấu hình xác minh theo app, dùng handler chung. Bỏ bypass và filter JWT cũ khi đã chuyển hết. | Hoàn tất kiểm thử issuer, quyền, Bearer hết hạn, audit qua CurrentUserProvider và các trường hợp 401/403. |
+| 7. Force Logout | Tăng tokenVersion và thu hồi phiên đồng thời. Thay cờ đọc một lần, đồng bộ giao dịch refresh với thu hồi. | Mọi phiên cũ bị chặn refresh. Kiểm chứng hai app, hai thiết bị và Sample API. |
+
+## 7. Checklist nghiệm thu
+
+- [ ] Chạy `.\verify-identity.ps1` và đối chiếu báo cáo Surefire. Giữ độ bao phủ 13 test gốc, bổ sung test mới và sửa kỳ vọng cho các hành vi đã thay đổi.
+- [ ] Khởi động JAR trên database mới trống, chạy lại lần hai không sinh dữ liệu trùng. Xác nhận database cũ và lịch sử Flyway cũ nguyên trạng.
+- [ ] Kiểm tra người tạo, người cập nhật, `BOOTSTRAP`, `SYSTEM`, login và refresh sau khi flush. Thao tác kế tiếp không nhận nhầm auditor của giao dịch trước.
+- [ ] Setup từ chối khi tắt, thiếu mã, sai mã hoặc hết hạn. Hai request đồng thời chỉ một thành công. Lỗi khi cấp quyền phải rollback cả App và Account. Kiểm tra tự khóa sau restart và sau khi xóa admin.
+- [ ] Không có `/Setup/Initialize` trong `paths` của `/v3/api-docs` và Swagger UI kể cả khi bật Setup trước lần khởi tạo đầu tiên.
+- [ ] Kiểm tra JSON `meta/data` với thành công, validation, lỗi nghiệp vụ, 401 và 403. Kiểm tra Bearer challenge ở các API được bảo vệ.
+- [ ] Với cả ba nhóm API quản trị ở mục 4, admin IDENTITY hợp lệ được phép truy cập. Thiếu token, sai issuer, sai chữ ký hoặc hết hạn trả 401. Đúng issuer nhưng thiếu quyền trả 403.
+- [ ] Refresh thành công với phiên hợp lệ dù Bearer hết hạn. Phiên bị thu hồi phải bị từ chối dù Bearer còn hạn. Bearer không thay thế mật khẩu hay mã Setup.
+- [ ] Dùng hai app trên hai thiết bị của cùng tài khoản. Sau Force Logout, cả hai refresh token cũ bị từ chối. Thiết bị A nhận `true` rồi đăng nhập lại và nhận `false` với JWT mới. Thiết bị B dùng JWT cũ còn hạn vẫn nhận `true`.
+- [ ] Lặp lại Force Logout, kiểm tra tài khoản khác không bị ảnh hưởng. Khi refresh chạy đồng thời với thu hồi, phiên cũ không nhận được token mang phiên bản mới.
+- [ ] Khi Identity dừng, Sample API vẫn xác minh cục bộ được JWT hợp lệ còn hạn và từ chối JWT hết hạn. Ghi rõ giới hạn thu hồi ở mục 5 trong hướng dẫn tích hợp.
