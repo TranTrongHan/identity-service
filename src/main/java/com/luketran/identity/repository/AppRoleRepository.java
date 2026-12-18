@@ -8,6 +8,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface AppRoleRepository extends JpaRepository<AppRole, UUID> {
+
+    Optional<AppRole> findByIdAndDeletedAtIsNull(UUID id);
     Optional<AppRole> findByCodeAndAppIdAndDeletedAtIsNull(String code, UUID appId);
     List<AppRole> findAllByDeletedAtIsNull();
 }

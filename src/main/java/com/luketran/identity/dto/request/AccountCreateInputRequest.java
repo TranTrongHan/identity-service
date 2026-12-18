@@ -1,7 +1,6 @@
 package com.luketran.identity.dto.request;
 
 
-import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -17,7 +16,6 @@ public class AccountCreateInputRequest {
     @NotBlank
     private String userName;
     @Email
-    @Null
     private String email;
     @Null
     @NumberFormat

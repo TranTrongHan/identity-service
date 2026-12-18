@@ -7,6 +7,6 @@ import java.util.List;
 import java.util.UUID;
 
 public interface AppRolePermissionRepository extends JpaRepository<AppRolePermission, UUID> {
-    List<AppRolePermission> findAllByRoleId(UUID roleId);
+    List<AppRolePermission> findAllByRoleIdAndDeletedAtIsNull(UUID roleId);
     void deleteAllByRoleId(UUID roleId);
 }

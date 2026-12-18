@@ -9,7 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface AccountAuthRepository extends JpaRepository<AccountAuth, UUID> {
-    Optional<AccountAuth> findByFieldTypeAndFieldValue(AuthFieldType fieldType, String fieldValue);
+    Optional<AccountAuth> findByFieldTypeAndFieldValueAndDeletedAtIsNull(AuthFieldType fieldType, String fieldValue);
 
-    List<AccountAuth> findAllByAccountId(UUID accountId);
+    List<AccountAuth> findAllByAccountIdAndDeletedAtIsNull(UUID accountId);
 }

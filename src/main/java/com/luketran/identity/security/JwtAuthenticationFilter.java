@@ -84,7 +84,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             // === STEP 3: Load App từ DB → lấy signing key ===
             // Mỗi App có signing key riêng (multi-tenant isolation)
-            App app = appRepository.findByCode(issuer).orElse(null);
+            App app = appRepository.findByCodeAndDeletedAtIsNull(issuer).orElse(null);
             if (app == null) {
                 filterChain.doFilter(request, response);
                 return;
@@ -158,7 +158,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
-        return path.startsWith("/swagger-ui")
+        return path.equals("/Setup/Initialize")
+                || path.equals("/Identity/Login/Password")
+                || path.equals("/Identity/Login/Google/WithAccess")
+                || path.equals("/Identity/Auth/Google")
+                || path.equals("/Identity/RefreshToken")
+                || path.startsWith("/swagger-ui")
                 || path.startsWith("/v3/api-docs");
     }
 

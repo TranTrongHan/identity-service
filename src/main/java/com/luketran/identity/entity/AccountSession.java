@@ -3,20 +3,16 @@ package com.luketran.identity.entity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hantran.boot.data.entity.BaseEntity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 @Getter
 @Setter
 @Entity
 @Table(name = "account_session")
-public class AccountSession {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "id")
-    private UUID id;
+public class AccountSession extends BaseEntity {
 
     @Column(name = "account_id", nullable = false)
     private UUID accountId;
@@ -25,19 +21,9 @@ public class AccountSession {
     private UUID appId;
 
     @Column(name = "expired_at", nullable = false)
-    private LocalDateTime expiredAt;
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant expiredAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "app_id", insertable = false, updatable = false)
     private App app;
-
-    @PrePersist
-    protected void onCreate() {
-        if (createdAt == null) {
-            createdAt = LocalDateTime.now();
-        }
-    }
 }

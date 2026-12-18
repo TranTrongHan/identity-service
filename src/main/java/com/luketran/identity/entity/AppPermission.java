@@ -3,6 +3,7 @@ package com.luketran.identity.entity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hantran.boot.data.entity.BaseEntity;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -13,7 +14,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "app_permission")
-public class AppPermission extends BaseJpaEntity {
+public class AppPermission extends BaseEntity {
 
     @Column(name = "app_id", nullable = false)
     private UUID appId;

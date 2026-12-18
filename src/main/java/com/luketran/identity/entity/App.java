@@ -5,12 +5,13 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
+import org.hantran.boot.data.entity.BaseEntity;
 
 @Getter
 @Setter
 @Entity
 @Table(name = "app")
-public class App extends BaseJpaEntity {
+public class App extends BaseEntity {
 
     @Column(name = "code", nullable = false, unique = true, length = 100)
     private String code;

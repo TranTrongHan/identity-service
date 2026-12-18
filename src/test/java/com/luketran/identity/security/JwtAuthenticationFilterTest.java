@@ -20,6 +20,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -63,11 +64,10 @@ class JwtAuthenticationFilterTest {
         filter = new JwtAuthenticationFilter(appRepository, identityProperties);
 
         App app = new App();
-        app.setId(UUID.randomUUID());
         app.setCode(APP_CODE);
         app.setSigningKey(SIGNING_KEY);
 
-        lenient().when(appRepository.findByCode(APP_CODE)).thenReturn(Optional.of(app));
+        lenient().when(appRepository.findByCodeAndDeletedAtIsNull(APP_CODE)).thenReturn(Optional.of(app));
     }
 
     private String generateToken(String accountId, Instant issuedAt, Instant expiration, String signingKey) {

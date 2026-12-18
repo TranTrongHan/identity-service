@@ -3,14 +3,18 @@ package com.luketran.identity.entity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hantran.boot.data.entity.BaseEntity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Getter
 @Setter
 @Entity
 @Table(name = "account")
-public class Account extends BaseJpaEntity {
+public class Account extends BaseEntity {
+
+    @Column(name = "token_version", nullable = false)
+    private long tokenVersion;
 
     @Column(name = "name", nullable = false, length = 200)
     private String name;
@@ -28,5 +32,5 @@ public class Account extends BaseJpaEntity {
     private int wrongLoginCount;
 
     @Column(name = "access_denied_until", nullable = true)
-    private LocalDateTime accessDeniedUntil;
+    private Instant accessDeniedUntil;
 }

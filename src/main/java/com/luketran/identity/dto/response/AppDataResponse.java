@@ -3,7 +3,7 @@ package com.luketran.identity.dto.response;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 @Data
@@ -29,5 +29,5 @@ public class AppDataResponse {
     private int sessionLifetimeMinutes;
 
     @Schema(description = "Thời điểm tạo")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

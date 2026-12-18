@@ -1,5 +1,6 @@
 package com.luketran.identity.service.impl;
 
+import com.luketran.identity.config.IdentityAuditor;
 import com.luketran.identity.dto.request.*;
 import com.luketran.identity.dto.response.GoogleAuthUrlResponse;
 import com.luketran.identity.dto.response.ResetPasswordDataResponse;
@@ -25,12 +26,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class IdentityServiceImpl implements IdentityService {
+    private final IdentityAuditor auditor;
     private final AppRepository appRepository;
     private final AccountAuthRepository accountAuthRepository;
     private final AccountRepository accountRepository;
@@ -48,32 +51,37 @@ public class IdentityServiceImpl implements IdentityService {
 
 
     @Override
+    // Persist the failure counter even when login returns an authentication error.
+    @Transactional(noRollbackFor = {AuthenticationException.class, BruteForceException.class})
     public TokenDataResponse loginByPassword(LoginPasswordRequest request) {
         if (request.getAppCode() == null || request.getAppCode().isBlank()) {
             throw new AuthenticationException("AppCode required");
         }
 
         // 1. Tìm App
-        App app = appRepository.findByCode(request.getAppCode())
+        App app = appRepository.findByCodeAndDeletedAtIsNull(request.getAppCode())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found"));
 
         // 2. Tìm AccountAuth (username → account)
-        AccountAuth accountAuth = accountAuthRepository.findByFieldTypeAndFieldValue(AuthFieldType.USERNAME, request.getUsername())
+        AccountAuth accountAuth = accountAuthRepository.findByFieldTypeAndFieldValueAndDeletedAtIsNull(AuthFieldType.USERNAME, request.getUsername())
                 .orElseThrow(() -> new AuthenticationException("Invalid credentials"));
 
         // 3. Load Account
-        Account account = accountRepository.findById(accountAuth.getAccountId())
+        Account account = accountRepository.findByIdAndDeletedAtIsNull(accountAuth.getAccountId())
                 .orElseThrow(() -> new AuthenticationException("Invalid credentials"));
 
         // 4. Check brute force lock
-        if (account.getAccessDeniedUntil() != null && account.getAccessDeniedUntil().isAfter(LocalDateTime.now())) {
+        if (account.getAccessDeniedUntil() != null && account.getAccessDeniedUntil().isAfter(Instant.now())) {
             throw new BruteForceException(account.getAccessDeniedUntil());
         }
 
         // 5. Verify password
         if (!PasswordHelper.verifyPassword(request.getPassword(), account.getSecretKey(), account.getPassword())) {
+            auditor.system();
             onWrongLogin(account);
         }
+        auditor.authenticated(account.getId());
+        String accessToken = generateAccessToken(account, app);
         onSuccessLogin(account);
 
         // Clear force-logout flag nếu có (khi user login lại thành công)
@@ -82,10 +90,7 @@ public class IdentityServiceImpl implements IdentityService {
         // 6. Create/extend session (refresh token)
         AccountSession session = accountSessionService.createOrExtend(account.getId(), app.getId());
 
-        // 7. Generate access token
-        String accessToken = generateAccessToken(account, app);
-
-        // 8. Return response
+        // 7. Return response
         TokenDataResponse response = new TokenDataResponse();
         response.setAccessToken(accessToken);
         response.setRefreshToken(session.getId().toString());
@@ -97,6 +102,7 @@ public class IdentityServiceImpl implements IdentityService {
      * @return
      */
     @Override
+    @Transactional
     public TokenDataResponse refreshToken(RefreshTokenRequest input) {
         UUID sessionId;
         try {
@@ -112,16 +118,17 @@ public class IdentityServiceImpl implements IdentityService {
             throw new SessionInvalidException();
         }
 
-        if (session == null || LocalDateTime.now().isAfter(session.getExpiredAt())) {
+        if (session == null || Instant.now().isAfter(session.getExpiredAt())) {
             throw new SessionInvalidException();
         }
 
         // Load Account & App to generate access token
-        Account account = accountRepository.findById(session.getAccountId())
+        Account account = accountRepository.findByIdAndDeletedAtIsNull(session.getAccountId())
                 .orElseThrow(() -> new AuthenticationException("Invalid credentials"));
-        App app = appRepository.findById(session.getAppId())
+        App app = appRepository.findByIdAndDeletedAtIsNull(session.getAppId())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found"));
 
+        auditor.authenticated(account.getId());
         // Extend session
         session = accountSessionService.extend(session.getId());
 
@@ -147,11 +154,11 @@ public class IdentityServiceImpl implements IdentityService {
         List<AppPermission> allPermissions = appPermissionRepository.findAllByAppIdAndDeletedAtIsNull(app.getId());
 
         if (access.getRoleId() != null) {
-            // Load AppRole entity (cần code + name cho JWT claims: roleCode, roleName)
-            role = appRoleRepository.findById(access.getRoleId()).orElse(null);
-
+            role = appRoleRepository.findByIdAndDeletedAtIsNull(access.getRoleId()).orElse(null);
+        }
+        if (role != null) {
             // Load role's permission IDs
-            List<AppRolePermission> rolePermissions = appRolePermissionRepository.findAllByRoleId(access.getRoleId());
+            List<AppRolePermission> rolePermissions = appRolePermissionRepository.findAllByRoleIdAndDeletedAtIsNull(access.getRoleId());
             Set<UUID> permissionIds = new HashSet<>();
             for (AppRolePermission rp : rolePermissions) {
                 permissionIds.add(rp.getPermissionId());
@@ -175,8 +182,9 @@ public class IdentityServiceImpl implements IdentityService {
     // ==================== API #33: Google Auth URL ====================
 
     @Override
+    @Transactional
     public GoogleAuthUrlResponse getGoogleAuthUrl(GoogleAuthRequest request) {
-        App app = appRepository.findByCode(request.getAppCode())
+        App app = appRepository.findByCodeAndDeletedAtIsNull(request.getAppCode())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found"));
 
         if (app.getGoogleClientId() == null || app.getGoogleClientId().isBlank()) {
@@ -191,7 +199,8 @@ public class IdentityServiceImpl implements IdentityService {
         googleState.setAppId(app.getId());
         googleState.setState(state);
         googleState.setRedirectUri(request.getRedirectUri());
-        googleState.setExpiredAt(LocalDateTime.now().plusMinutes(10));
+        googleState.setExpiredAt(Instant.now().plus(10, ChronoUnit.MINUTES));
+        auditor.system();
         appGoogleStateRepository.save(googleState);
 
         // Build Google OAuth URL
@@ -215,7 +224,7 @@ public class IdentityServiceImpl implements IdentityService {
     @Transactional
     public TokenDataResponse loginByGoogleWithAccess(GoogleLoginWithAccessRequest request) {
         // 1. Tìm App
-        App app = appRepository.findByCode(request.getAppCode())
+        App app = appRepository.findByCodeAndDeletedAtIsNull(request.getAppCode())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found"));
 
         if (app.getGoogleClientId() == null || app.getGoogleClientSecret() == null) {
@@ -240,11 +249,11 @@ public class IdentityServiceImpl implements IdentityService {
 
         // 4. Tìm hoặc tạo Account
         Account account;
-        Optional<AccountAuth> existingAuth = accountAuthRepository.findByFieldTypeAndFieldValue(
+        Optional<AccountAuth> existingAuth = accountAuthRepository.findByFieldTypeAndFieldValueAndDeletedAtIsNull(
                 AuthFieldType.EMAIL, userInfo.email());
 
         if (existingAuth.isPresent()) {
-            account = accountRepository.findById(existingAuth.get().getAccountId())
+            account = accountRepository.findByIdAndDeletedAtIsNull(existingAuth.get().getAccountId())
                     .orElseThrow(() -> new AuthenticationException("Account not found"));
         } else {
             // Tạo account mới (không có password — chỉ login qua Google)
@@ -252,6 +261,7 @@ public class IdentityServiceImpl implements IdentityService {
             account.setName(userInfo.name() != null ? userInfo.name() : userInfo.email());
             account.setAvatarUrl(userInfo.picture());
             account.setSecretKey(RandomHelper.generateSecretKey());
+            auditor.system();
             account = accountRepository.save(account);
 
             // Tạo AccountAuth (EMAIL)
@@ -262,6 +272,7 @@ public class IdentityServiceImpl implements IdentityService {
             accountAuthRepository.save(auth);
         }
 
+        auditor.authenticated(account.getId());
         // 5. Tìm hoặc tạo AppAccess
         Optional<AppAccess> existingAccess = appAccessRepository.findByAccountIdAndAppIdAndDeletedAtIsNull(account.getId(), app.getId());
         if (existingAccess.isEmpty()) {
@@ -300,11 +311,11 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     @Transactional
     public ResetPasswordDataResponse createResetPasswordRequest(CreateResetPasswordRequest request) {
-        App app = appRepository.findByCode(request.getAppCode())
+        App app = appRepository.findByCodeAndDeletedAtIsNull(request.getAppCode())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found"));
 
         // Tìm account qua email
-        AccountAuth accountAuth = accountAuthRepository.findByFieldTypeAndFieldValue(
+        AccountAuth accountAuth = accountAuthRepository.findByFieldTypeAndFieldValueAndDeletedAtIsNull(
                 AuthFieldType.EMAIL, request.getEmail())
                 .orElseThrow(() -> new ResourceNotFoundException("Account with this email not found"));
 
@@ -312,7 +323,7 @@ public class IdentityServiceImpl implements IdentityService {
         ResetPasswordRequest resetRequest = new ResetPasswordRequest();
         resetRequest.setAppId(app.getId());
         resetRequest.setAccountId(accountAuth.getAccountId());
-        resetRequest.setExpiredAt(LocalDateTime.now().plusMinutes(30));
+        resetRequest.setExpiredAt(Instant.now().plus(30, ChronoUnit.MINUTES));
 
         ResetPasswordRequest saved = resetPasswordRequestRepository.save(resetRequest);
 
@@ -326,17 +337,17 @@ public class IdentityServiceImpl implements IdentityService {
     @Override
     @Transactional
     public void executeResetPassword(ExecuteResetPasswordRequest request) {
-        ResetPasswordRequest resetRequest = resetPasswordRequestRepository.findById(request.getRequestId())
+        ResetPasswordRequest resetRequest = resetPasswordRequestRepository.findByIdAndDeletedAtIsNull(request.getRequestId())
                 .orElseThrow(() -> new ResourceNotFoundException("Reset password request not found"));
 
         // Check hết hạn
-        if (LocalDateTime.now().isAfter(resetRequest.getExpiredAt())) {
+        if (Instant.now().isAfter(resetRequest.getExpiredAt())) {
             resetPasswordRequestRepository.deleteById(resetRequest.getId());
             throw new AuthenticationException("Reset password request đã hết hạn");
         }
 
         // Load account
-        Account account = accountRepository.findById(resetRequest.getAccountId())
+        Account account = accountRepository.findByIdAndDeletedAtIsNull(resetRequest.getAccountId())
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
 
         // Hash và set password mới
@@ -352,16 +363,15 @@ public class IdentityServiceImpl implements IdentityService {
         int waitMinute = settingRepository.getIntValueOrDefault(SettingCode.WAIT_MINUTE_PER_WRONG_LOGIN);
 
         int wrongCount = account.getWrongLoginCount() + 1;
-        LocalDateTime accessDeniedUntil = null;
+        Instant accessDeniedUntil = null;
 
         if (wrongCount >= maxAllowed && waitMinute > 0) {
             int lockMinutes = (wrongCount - maxAllowed + 1) * waitMinute;
-            accessDeniedUntil = LocalDateTime.now().plusMinutes(lockMinutes);
+            accessDeniedUntil = Instant.now().plus(lockMinutes, ChronoUnit.MINUTES);
         }
 
         account.setWrongLoginCount(wrongCount);
         account.setAccessDeniedUntil(accessDeniedUntil);
-        accountRepository.save(account);
 
         if (accessDeniedUntil != null) {
             throw new BruteForceException(accessDeniedUntil);
@@ -373,6 +383,5 @@ public class IdentityServiceImpl implements IdentityService {
     private void onSuccessLogin(Account account) {
         account.setWrongLoginCount(0);
         account.setAccessDeniedUntil(null);
-        accountRepository.save(account);
     }
 }

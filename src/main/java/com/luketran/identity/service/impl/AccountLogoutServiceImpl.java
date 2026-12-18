@@ -19,7 +19,7 @@ public class AccountLogoutServiceImpl implements AccountLogoutService {
     @Override
     @Transactional
     public boolean checkForceLogout(UUID accountId) {
-        boolean isExisted = accountLogoutRepository.findByAccountId(accountId).isPresent();
+        boolean isExisted = accountLogoutRepository.findByAccountIdAndDeletedAtIsNull(accountId).isPresent();
         if (isExisted) {
             accountLogoutRepository.deleteByAccountId(accountId);
             return true;
@@ -34,7 +34,7 @@ public class AccountLogoutServiceImpl implements AccountLogoutService {
         accountSessionRepository.deleteAllByAccountId(accountId);
 
         // 2. Tạo flag nếu chưa có
-        if (accountLogoutRepository.findByAccountId(accountId).isEmpty()) {
+        if (accountLogoutRepository.findByAccountIdAndDeletedAtIsNull(accountId).isEmpty()) {
             AccountLogout logout = new AccountLogout();
             logout.setAccountId(accountId);
             accountLogoutRepository.save(logout);
@@ -43,6 +43,6 @@ public class AccountLogoutServiceImpl implements AccountLogoutService {
 
     @Override
     public boolean isForceLoggedOut(UUID accountId) {
-        return accountLogoutRepository.findByAccountId(accountId).isPresent();
+        return accountLogoutRepository.findByAccountIdAndDeletedAtIsNull(accountId).isPresent();
     }
 }

@@ -14,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,7 +38,7 @@ public class AppRoleServiceImpl implements AppRoleService {
     @Override
     @Transactional
     public void update(UUID id, AppRoleUpdateRequest input) {
-        AppRole role = appRoleRepository.findById(id)
+        AppRole role = appRoleRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppRole not found"));
         if (input.getName() != null) role.setName(input.getName());
     }
@@ -59,15 +59,15 @@ public class AppRoleServiceImpl implements AppRoleService {
     @Override
     @Transactional
     public void softDelete(UUID id) {
-        var entity = appRoleRepository.findById(id)
+        var entity = appRoleRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppRole not found"));
-        entity.setDeletedAt(LocalDateTime.now());
+        entity.markDeleted(Instant.now());
     }
 
     @Override
     @Transactional
     public void setPermissions(UUID roleId, AppRolePermissionSetRequest input) {
-        appRoleRepository.findById(roleId)
+        AppRole role = appRoleRepository.findByIdAndDeletedAtIsNull(roleId)
                 .orElseThrow(() -> new ResourceNotFoundException("AppRole not found"));
 
         appRolePermissionRepository.deleteAllByRoleId(roleId);
@@ -76,6 +76,7 @@ public class AppRoleServiceImpl implements AppRoleService {
 
         for (UUID permissionId : input.getPermissionIds()) {
             AppRolePermission rp = new AppRolePermission();
+            rp.setAppId(role.getAppId());
             rp.setRoleId(roleId);
             rp.setPermissionId(permissionId);
             appRolePermissionRepository.save(rp);

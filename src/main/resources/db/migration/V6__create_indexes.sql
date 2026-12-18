@@ -1,0 +1,10 @@
+CREATE UNIQUE INDEX uq_active_role ON app_role (app_id, code) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uq_active_permission ON app_permission (app_id, code) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uq_active_access ON app_access (account_id, app_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_access_app ON app_access (app_id, role_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_role_permission ON app_role_permission (permission_id);
+CREATE UNIQUE INDEX uq_active_session ON account_session (account_id, app_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_session_expiry ON account_session (expired_at);
+CREATE INDEX idx_reset_account ON reset_password_request (account_id);
+CREATE INDEX idx_reset_expiry ON reset_password_request (expired_at);
+CREATE INDEX idx_google_expiry ON app_google_state (expired_at);

@@ -9,7 +9,9 @@ import java.util.UUID;
 
 public interface AppRepository extends JpaRepository<App, UUID> {
 
-    Optional<App> findByCode(String code);
+    Optional<App> findByIdAndDeletedAtIsNull(UUID id);
+
+    Optional<App> findByCodeAndDeletedAtIsNull(String code);
 
     List<App> findAllByDeletedAtIsNull();
 }

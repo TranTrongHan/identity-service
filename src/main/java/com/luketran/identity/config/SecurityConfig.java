@@ -2,6 +2,7 @@ package com.luketran.identity.config;
 
 import com.luketran.identity.security.JwtAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -68,7 +69,8 @@ public class SecurityConfig {
                 .requestMatchers("/auth/**").permitAll()
                 .requestMatchers("/Identity/Login/**").permitAll()
                 .requestMatchers("/Identity/Auth/**").permitAll()
-                .requestMatchers("/Identity/ResetPassword/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/Setup/Initialize").permitAll()
+                .requestMatchers("/Identity/ResetPassword/**").denyAll()
                 .requestMatchers("/Identity/RefreshToken").permitAll()
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/actuator/health").permitAll()

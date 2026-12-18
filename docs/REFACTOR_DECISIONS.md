@@ -1,6 +1,14 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Hoàn thành bước 3 trên nhánh `codex/simplify-identity-service`. Bước 4 sẽ tích hợp Hantran Data, tạo baseline trên database mới và triển khai Setup.
+**Trạng thái** — Hoàn thành bước 4 trên nhánh `codex/simplify-identity-service`. Bước tiếp theo là Hantran Core và Web.
+
+**Kết quả bước 4** — Đã cài `org.hantran:hantran-boot-data:1.0-SNAPSHOT` từ dự án Hantran. Cả 11 entity khóa UUID kế thừa `BaseEntity`. Đã bỏ `BaseJpaEntity` nội bộ. Setting giữ khóa chuỗi. Thời gian dùng `Instant` và `timestamptz`. Bảng account có `token_version` mặc định 0. Cờ account_logout vẫn hoạt động đến bước 7.
+
+- Database mới `127.0.0.1:5432/identity_v2` dùng chung datasource cho JPA và Flyway. Khởi động JAR lần đầu áp dụng V1–V6 và Hibernate validate thành công. Lần hai không phát sinh migration. Chưa tạo App hoặc Account, Setup đang tắt. Database cũ `identity` giữ nguyên danh sách 18 bảng public và 16 dòng lịch sử EF trước và sau kiểm tra. Không tìm thấy bảng lịch sử Flyway trên database cũ.
+- `IdentityAuditor` dùng ngữ cảnh của transaction đến khi Hibernate flush. Setup ghi BOOTSTRAP. Hệ thống ghi SYSTEM cho bộ đếm đăng nhập sai và Google state. Login và refresh dùng UUID chủ phiên. Thao tác quản trị lấy UUID từ principal đã xác thực của filter hiện tại. Chuyển sang `CurrentUserProvider` khi tích hợp Hantran Security ở bước 6.
+- `POST /Setup/Initialize` khóa dòng duy nhất của setup_state bằng `SELECT ... FOR UPDATE` qua JdbcTemplate trong transaction JPA. Gọi ba service App, Account, AppAccess. Thành công trả 204. Mã sai, thiếu, hết hạn, tính năng tắt hoặc đã khởi tạo trả 403 với body đầu vào hợp lệ. Mật khẩu admin tối thiểu 12 ký tự và tối đa 57 byte UTF-8 để chừa 15 byte cho secret trước khi BCrypt xử lý. Xem [hướng dẫn khởi tạo](../README.md#first-administrator).
+- Đã thống nhất tạm khóa POST và PUT công khai của `/Identity/ResetPassword` vì luồng cũ trả thẳng mã reset. Gỡ mapping khỏi controller và chặn trong SecurityConfig. Giữ `PUT /Admin/Account/{id}/Password`. Chỉ mở lại reset công khai khi có xác minh quyền sở hữu email.
+- `verify-identity.ps1` đạt 23/23 test, gồm 15 test tích hợp. Kiểm tra bổ sung trong BeforeAll gồm rollback khi lỗi cấp quyền, hai request đồng thời, đăng nhập ngay và OpenAPI. JAR trên PostgreSQL tạm trả 403 khi hết hạn, 204 khi hợp lệ rồi 403 sau restart. Chưa thử trao đổi mã Google. Chỉ sử dụng cục bộ cho đến khi hoàn thành kiểm tra issuer quản trị ở bước 6.
 
 **Kết quả bước 3** — Mỗi bảng có một entity và một Spring Data repository. Đã bỏ các package `entity.jpa`, `repository.jpa`, `repository.adapter`, `mapper` và dependency MapStruct. `Setting` giữ khóa chuỗi. Các bảng có xóa mềm vẫn dùng `BaseJpaEntity` nội bộ cho đến bước 4.
 
@@ -133,7 +141,7 @@ Mỗi app có khóa ký riêng. Xác minh chữ ký, issuer và hạn token theo
 
 **Bỏ qua Bearer trên endpoint công khai**, kể cả khi access token đã hết hạn. Đề xuất dùng `SecurityFilterChain` riêng không bật xử lý Bearer, khớp chính xác HTTP method và đường dẫn. Chỉ đặt `permitAll()` vẫn có thể khiến bộ lọc xác thực xử lý Bearer trước khi xét quyền. Không dùng Bearer đi kèm để xác định tài khoản hoặc người ghi audit cho refresh.
 
-Rà soát thêm các route công khai hiện có cho Google và đặt lại mật khẩu, giữ kiểm tra riêng của từng luồng. Không mở theo wildcard `/Identity/**`. Chain bảo vệ dùng Resource Server và handler của Hantran. Đề xuất tra khóa theo app đã đăng ký khi xác minh JWT để hỗ trợ database trống. Từ chối issuer lạ và mọi truy cập quản trị khi chưa có app hợp lệ.
+Rà soát các route công khai cho Google. Giữ khóa reset mật khẩu công khai theo quyết định bước 4. Không mở theo wildcard `/Identity/**`. Chain bảo vệ dùng Resource Server và handler của Hantran. Đề xuất tra khóa theo app đã đăng ký khi xác minh JWT để hỗ trợ database trống. Từ chối issuer lạ và mọi truy cập quản trị khi chưa có app hợp lệ.
 
 ## 5. Force Logout trên mọi ứng dụng và thiết bị
 
@@ -159,10 +167,10 @@ Mỗi giai đoạn có một commit riêng sau khi kiểm chứng. Chạy `.\ver
 ## 7. Checklist nghiệm thu
 
 - [ ] Chạy `.\verify-identity.ps1` và đối chiếu báo cáo Surefire. Giữ độ bao phủ 13 test gốc, bổ sung test mới và sửa kỳ vọng cho các hành vi đã thay đổi.
-- [ ] Khởi động JAR trên database mới trống, chạy lại lần hai không sinh dữ liệu trùng. Xác nhận database cũ và lịch sử Flyway cũ nguyên trạng.
-- [ ] Kiểm tra người tạo, người cập nhật, `BOOTSTRAP`, `SYSTEM`, login và refresh sau khi flush. Thao tác kế tiếp không nhận nhầm auditor của giao dịch trước.
-- [ ] Setup từ chối khi tắt, thiếu mã, sai mã hoặc hết hạn. Hai request đồng thời chỉ một thành công. Lỗi khi cấp quyền phải rollback cả App và Account. Kiểm tra tự khóa sau restart và sau khi xóa admin.
-- [ ] Không có `/Setup/Initialize` trong `paths` của `/v3/api-docs` và Swagger UI kể cả khi bật Setup trước lần khởi tạo đầu tiên.
+- [x] Khởi động JAR trên database mới trống, chạy lại lần hai không sinh dữ liệu trùng. Xác nhận database cũ và lịch sử Flyway cũ nguyên trạng.
+- [x] Kiểm tra người tạo, người cập nhật, `BOOTSTRAP`, `SYSTEM`, login và refresh sau khi flush. Thao tác kế tiếp không nhận nhầm auditor của giao dịch trước.
+- [x] Setup từ chối khi tắt, thiếu mã, sai mã hoặc hết hạn. Hai request đồng thời chỉ một thành công. Lỗi khi cấp quyền phải rollback cả App và Account. Kiểm tra tự khóa sau restart và sau khi xóa admin.
+- [x] Không có `/Setup/Initialize` trong `paths` của `/v3/api-docs` và Swagger UI kể cả khi bật Setup trước lần khởi tạo đầu tiên.
 - [ ] Kiểm tra JSON `meta/data` với thành công, validation, lỗi nghiệp vụ, 401 và 403. Kiểm tra Bearer challenge ở các API được bảo vệ.
 - [ ] Với cả ba nhóm API quản trị ở mục 4, admin IDENTITY hợp lệ được phép truy cập. Thiếu token, sai issuer, sai chữ ký hoặc hết hạn trả 401. Đúng issuer nhưng thiếu quyền trả 403.
 - [ ] Refresh thành công với phiên hợp lệ dù Bearer hết hạn. Phiên bị thu hồi phải bị từ chối dù Bearer còn hạn. Bearer không thay thế mật khẩu hay mã Setup.

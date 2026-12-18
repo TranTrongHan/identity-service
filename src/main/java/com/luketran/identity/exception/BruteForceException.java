@@ -1,17 +1,17 @@
 package com.luketran.identity.exception;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public class BruteForceException extends RuntimeException {
 
-    private final LocalDateTime lockedUntil;
+    private final Instant lockedUntil;
 
-    public BruteForceException(LocalDateTime lockedUntil) {
+    public BruteForceException(Instant lockedUntil) {
         super("Account locked due to too many failed login attempts. Try again after: " + lockedUntil);
         this.lockedUntil = lockedUntil;
     }
 
-    public LocalDateTime getLockedUntil() {
+    public Instant getLockedUntil() {
         return lockedUntil;
     }
 }

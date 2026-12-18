@@ -48,7 +48,7 @@ identity-service/
 |   +-- controller/         # Admin and common endpoints
 |   +-- service/            # Interfaces and impl/ implementations
 |   +-- repository/         # Spring Data JPA repositories
-|   +-- entity/             # JPA entities and BaseJpaEntity
+|   +-- entity/             # JPA entities using Hantran BaseEntity
 |   +-- dto/                # Request and response types
 |   +-- config/
 |   +-- security/
@@ -59,19 +59,19 @@ identity-service/
 |   +-- helper/
 +-- src/main/resources/
 |   +-- application.yaml
-|   +-- db/migration/       # Flyway V1-V7
+|   +-- db/migration/       # Flyway V1-V6
 +-- src/test/java/
 +-- verify-identity.ps1
 +-- docs/
 ```
 
-Each table maps to one entity and one Spring Data repository. Services map results to response DTOs inside the transaction when they need related data. See the [migration plan](docs/REFACTOR_DECISIONS.md).
+Business entities use Spring Data repositories. Setup locks its singleton row with JdbcTemplate inside the JPA transaction. Services map results to response DTOs inside the transaction when they need related data. See the [migration plan](docs/REFACTOR_DECISIONS.md).
 
 ---
 
 ## Database Schema
 
-Tables (Flyway V1-V4):
+The [Flyway baseline](src/main/resources/db/migration) targets a fresh PostgreSQL database. Eleven UUID entities extend Hantran `BaseEntity` with creation, update and soft deletion timestamps. Setting keeps its string key. The diagram shows selected columns. See the migrations for audit columns, OAuth state, password resets and the Setup lock.
 
 ```
 account                    account_auth              account_session
@@ -81,6 +81,7 @@ account                    account_auth              account_session
 | avatar_url       |       | field_type (INT) |     | app_id (FK)      |
 | secret_key       |       | field_value      |     | expired_at       |
 | password         |       | created_at       |     | created_at       |
+| token_version    |
 | wrong_login_count|       +------------------+      +------------------+
 | access_denied_until|
 | created_at       |      account_logout
@@ -104,7 +105,8 @@ app                       +------------------+
 app_role                   app_permission             app_role_permission
 +------------------+       +------------------+       +------------------+
 | id (UUID, PK)    |       | id (UUID, PK)    |       | id (UUID, PK)    |
-| app_id (FK)      |       | app_id (FK)      |       | role_id (FK)     |
+| app_id (FK)      |       | app_id (FK)      |       | app_id (FK)      |
+|                  |       |                  |       | role_id (FK)     |
 | code             |       | code             |       | permission_id(FK)|
 | name             |       | name             |       +------------------+
 | created_at       |       | group_name       |
@@ -197,16 +199,28 @@ Output: "order.create order.view order.report export.data"
 
 ### Quick Start
 
-```bash
-# 1. Start PostgreSQL (Docker)
-docker run -d --name pg-identity \
-  -e POSTGRES_DB=identity \
-  -e POSTGRES_PASSWORD=admin \
-  -p 5432:5432 postgres:16
+Use a **new** PostgreSQL database named `identity_v2` on localhost port 5432. Leave the legacy `identity` database untouched. For a fresh installation, run `createdb -h 127.0.0.1 -U postgres identity_v2` once. Set `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` for that database. Flyway shares the application datasource. Clear any separate Flyway overrides before startup.
 
-# 2. Run from the repository root. Flyway applies migrations on startup.
+Install the sibling starter once, then start Identity from the repository root.
+
+```powershell
+mvn -f ../hantran-boot-starter/pom.xml -pl hantran-boot-data -am install
 mvn spring-boot:run
 ```
+
+### First administrator
+
+Setup is disabled by default and excluded from OpenAPI. On an uninitialized database, set these environment variables in the server process before startup.
+
+| Variable | Value |
+| --- | --- |
+| `IDENTITY_SETUP_ENABLED` | `true` |
+| `IDENTITY_SETUP_SECRET` | A random secret generated locally, for example 32 random bytes encoded as Base64 |
+| `IDENTITY_SETUP_EXPIRES_AT` | A short UTC deadline, for example the output of `[DateTime]::UtcNow.AddMinutes(10).ToString("o")` |
+
+Send `POST /Setup/Initialize` over loopback or HTTPS with header `X-Setup-Secret` and JSON fields `username`, `email`, and `password`. Use at least 12 characters and at most 57 UTF-8 bytes for the password. BCrypt also receives a 15-byte per-account secret. A successful request returns 204 with an empty body. Subsequent requests return 403 even after restart. Remove the Setup variables and restart. Log in at `POST /Identity/Login/Password` with the same username and password and `appCode` set to `IDENTITY`.
+
+Public password reset is disabled pending email verification. Administrators can still use `PUT /Admin/Account/{id}/Password`. Keep this development build local until issuer checks for administrative routes are implemented in step 6.
 
 ### Access
 - API: http://localhost:8080

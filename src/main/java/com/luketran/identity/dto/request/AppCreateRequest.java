@@ -3,6 +3,7 @@ package com.luketran.identity.dto.request;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
@@ -22,6 +23,7 @@ public class AppCreateRequest {
 
     @NotBlank(message = "Signing key không được để trống")
     @Schema(description = "Signing key cho JWT (128 ký tự)")
+    @Size(min = 32, max = 128)
     private String signingKey;
 
     @Positive(message = "Token lifetime phải lớn hơn 0")

@@ -9,10 +9,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface AppAccessRepository extends JpaRepository<AppAccess, UUID> {
+
+    Optional<AppAccess> findByIdAndDeletedAtIsNull(UUID id);
     Optional<AppAccess> findByAccountIdAndAppIdAndDeletedAtIsNull(UUID accountId, UUID appId);
 
     List<AppAccess> findAllByAppIdAndDeletedAtIsNull(UUID appId);
 
     @EntityGraph(attributePaths = {"app", "role"})
-    List<AppAccess> findAllByAccountId(UUID accountId);
+    List<AppAccess> findAllByAccountIdAndDeletedAtIsNullAndAppDeletedAtIsNull(UUID accountId);
 }

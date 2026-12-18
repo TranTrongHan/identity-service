@@ -18,7 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -36,7 +36,7 @@ public class AppAccessServiceImpl implements AppAccessService {
     @Transactional
     public UUID create(AppAccessCreateRequest input) {
         // 1. Resolve App
-        App app = appRepository.findByCode(input.getAppCode())
+        App app = appRepository.findByCodeAndDeletedAtIsNull(input.getAppCode())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found with code: " + input.getAppCode()));
 
         // 2. Resolve Role (optional)
@@ -66,7 +66,7 @@ public class AppAccessServiceImpl implements AppAccessService {
     @Transactional
     public void update(UUID id, AppAccessUpdateRequest input) {
         // 1. Find existing
-        AppAccess access = appAccessRepository.findById(id)
+        AppAccess access = appAccessRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppAccess not found"));
 
         // 2. Resolve role if changed
@@ -90,7 +90,7 @@ public class AppAccessServiceImpl implements AppAccessService {
 
     @Override
     public AppAccessDataResponse getByAppCodeAndAccountId(String appCode, UUID accountId) {
-        App app = appRepository.findByCode(appCode)
+        App app = appRepository.findByCodeAndDeletedAtIsNull(appCode)
                 .orElseThrow(() -> new ResourceNotFoundException("App not found with code: " + appCode));
 
         AppAccess access = appAccessRepository.findByAccountIdAndAppIdAndDeletedAtIsNull(accountId, app.getId())
@@ -103,9 +103,9 @@ public class AppAccessServiceImpl implements AppAccessService {
     @Override
     @Transactional
     public void softDelete(UUID id) {
-        var entity = appAccessRepository.findById(id)
+        var entity = appAccessRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppAccess not found"));
-        entity.setDeletedAt(LocalDateTime.now());
+        entity.markDeleted(Instant.now());
     }
 
     private String validateScope(String scope, UUID appId) {

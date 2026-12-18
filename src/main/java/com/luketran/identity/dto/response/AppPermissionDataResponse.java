@@ -3,7 +3,7 @@ package com.luketran.identity.dto.response;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,5 +33,5 @@ public class AppPermissionDataResponse {
     private List<String> includePermissionCodes;
 
     @Schema(description = "Thời điểm tạo")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

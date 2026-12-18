@@ -5,7 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,7 +24,7 @@ public class AccountDetailDataResponse extends BaseDataResponse {
     private int wrongLoginCount;
 
     @Schema(description = "Thời gian bị khóa đến")
-    private LocalDateTime accessDeniedUntil;
+    private Instant accessDeniedUntil;
 
     @Schema(description = "Danh sách phương thức đăng nhập")
     private List<AuthMethodItem> authMethods;
@@ -85,10 +85,10 @@ public class AccountDetailDataResponse extends BaseDataResponse {
         private String appCode;
 
         @Schema(description = "Thời gian hết hạn")
-        private LocalDateTime expiredAt;
+        private Instant expiredAt;
 
         @Schema(description = "Thời gian tạo")
-        private LocalDateTime createdAt;
+        private Instant createdAt;
     }
 
     @Getter
@@ -105,9 +105,9 @@ public class AccountDetailDataResponse extends BaseDataResponse {
         private String avatarUrl;
 
         @Schema(description = "Thời gian tạo")
-        private LocalDateTime createdAt;
+        private Instant createdAt;
 
         @Schema(description = "Thời gian xóa (null nếu active)")
-        private LocalDateTime deletedAt;
+        private Instant deletedAt;
     }
 }

@@ -11,7 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,7 +22,7 @@ public class AppServiceImpl implements AppService {
 
     @Override
     public App findById(UUID appId) {
-        return appRepository.findById(appId)
+        return appRepository.findByIdAndDeletedAtIsNull(appId)
                 .orElseThrow(() -> new ResourceNotFoundException("App not found"));
     }
 
@@ -68,6 +68,6 @@ public class AppServiceImpl implements AppService {
     @Override
     @Transactional
     public void softDelete(UUID id) {
-        findById(id).setDeletedAt(LocalDateTime.now());
+        findById(id).markDeleted(Instant.now());
     }
 }

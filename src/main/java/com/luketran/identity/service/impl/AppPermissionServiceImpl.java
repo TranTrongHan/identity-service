@@ -16,7 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -32,7 +32,7 @@ public class AppPermissionServiceImpl implements AppPermissionService {
     @Transactional
     public void setup(AppPermissionSetupRequest input) {
         // 1. Tìm App bằng appCode
-        App app = appRepository.findByCode(input.getAppCode())
+        App app = appRepository.findByCodeAndDeletedAtIsNull(input.getAppCode())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found with code: " + input.getAppCode()));
 
         // 2. Lấy permissions hiện tại của app
@@ -46,7 +46,7 @@ public class AppPermissionServiceImpl implements AppPermissionService {
 
         for (AppPermission perm : existing) {
             if (!inputIds.contains(perm.getId())) {
-                appPermissionRepository.deleteById(perm.getId());
+                perm.markDeleted(Instant.now());
             }
         }
 
@@ -95,7 +95,7 @@ public class AppPermissionServiceImpl implements AppPermissionService {
 
     @Override
     public List<AppPermissionDataResponse> findAllActiveByAppCode(String appCode) {
-        App app = appRepository.findByCode(appCode)
+        App app = appRepository.findByCodeAndDeletedAtIsNull(appCode)
                 .orElseThrow(() -> new ResourceNotFoundException("App not found with code: " + appCode));
         return appPermissionRepository.findAllByAppIdAndDeletedAtIsNull(app.getId()).stream().map(perm -> {
             AppPermissionDataResponse dto = new AppPermissionDataResponse();
@@ -114,8 +114,8 @@ public class AppPermissionServiceImpl implements AppPermissionService {
     @Override
     @Transactional
     public void softDelete(UUID id) {
-        var entity = appPermissionRepository.findById(id)
+        var entity = appPermissionRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppPermission not found"));
-        entity.setDeletedAt(LocalDateTime.now());
+        entity.markDeleted(Instant.now());
     }
 }

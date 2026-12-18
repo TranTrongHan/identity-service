@@ -10,7 +10,8 @@ import com.luketran.identity.service.AppService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,18 +29,18 @@ public class AccountSessionServiceImpl implements AccountSessionService {
     @Override
     public AccountSession createOrExtend(UUID accountId, UUID appId) {
         App app = appService.findById(appId);
-        Optional<AccountSession> existing = accountSessionRepository.findByAccountIdAndAppId(accountId, appId);
+        Optional<AccountSession> existing = accountSessionRepository.findByAccountIdAndAppIdAndDeletedAtIsNull(accountId, appId);
 
         if (existing.isEmpty()) {
             AccountSession session = new AccountSession();
             session.setAccountId(accountId);
             session.setAppId(appId);
-            session.setExpiredAt(LocalDateTime.now().plusMinutes(app.getSessionLifetimeMinutes()));
+            session.setExpiredAt(Instant.now().plus(app.getSessionLifetimeMinutes(), ChronoUnit.MINUTES));
 
             return accountSessionRepository.save(session);
         } else {
             AccountSession session = existing.get();
-            session.setExpiredAt(LocalDateTime.now().plusMinutes(app.getSessionLifetimeMinutes()));
+            session.setExpiredAt(Instant.now().plus(app.getSessionLifetimeMinutes(), ChronoUnit.MINUTES));
             return accountSessionRepository.save(session);
         }
     }
@@ -50,7 +51,7 @@ public class AccountSessionServiceImpl implements AccountSessionService {
      */
     @Override
     public AccountSession getById(UUID sessionId) {
-        return accountSessionRepository.findById(sessionId)
+        return accountSessionRepository.findByIdAndDeletedAtIsNull(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account Session not found"));
     }
 
@@ -62,7 +63,7 @@ public class AccountSessionServiceImpl implements AccountSessionService {
     public AccountSession extend(UUID sessionId) {
         AccountSession accountSession = this.getById(sessionId);
         App app = appService.findById(accountSession.getAppId());
-        accountSession.setExpiredAt(LocalDateTime.now().plusMinutes(app.getSessionLifetimeMinutes()));
+        accountSession.setExpiredAt(Instant.now().plus(app.getSessionLifetimeMinutes(), ChronoUnit.MINUTES));
         return accountSessionRepository.save(accountSession);
 
     }

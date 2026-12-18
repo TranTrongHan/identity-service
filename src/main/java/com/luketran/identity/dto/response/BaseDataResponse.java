@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 @Getter
@@ -16,8 +16,8 @@ public abstract class BaseDataResponse {
     private UUID id;
 
     @Schema(description = "Thời gian khởi tạo")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Schema(description = "Thời gian xóa (null nếu chưa xóa)")
-    private LocalDateTime deletedAt;
+    private Instant deletedAt;
 }

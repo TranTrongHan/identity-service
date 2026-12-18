@@ -8,5 +8,5 @@ import java.util.UUID;
 
 public interface AppGoogleStateRepository extends JpaRepository<AppGoogleState, UUID> {
 
-    Optional<AppGoogleState> findByAppIdAndState(UUID appId, UUID state);
+    Optional<AppGoogleState> findByAppIdAndStateAndDeletedAtIsNull(UUID appId, UUID state);
 }

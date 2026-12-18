@@ -25,7 +25,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -65,7 +65,7 @@ public class AccountServiceImpl implements AccountService {
     }
 
     private void createAuthField(Account account, AuthFieldType fieldType, String fieldValue) {
-        Optional<AccountAuth> existing = accountAuthRepository.findByFieldTypeAndFieldValue(fieldType, fieldValue);
+        Optional<AccountAuth> existing = accountAuthRepository.findByFieldTypeAndFieldValueAndDeletedAtIsNull(fieldType, fieldValue);
         if (existing.isPresent()) {
             throw new IllegalArgumentException("Auth field already exists: " + fieldType + " = " + fieldValue);
         }
@@ -81,12 +81,12 @@ public class AccountServiceImpl implements AccountService {
     @Transactional
     public void setAuthField(Account account, AccountAuthInputRequest input) {
         AuthFieldType fieldType = AuthFieldType.fromValue(input.getFieldType());
-        List<AccountAuth> accountAuths = accountAuthRepository.findAllByAccountId(account.getId());
+        List<AccountAuth> accountAuths = accountAuthRepository.findAllByAccountIdAndDeletedAtIsNull(account.getId());
 
         for (AccountAuth aa : accountAuths) {
             if (aa.getFieldType() == fieldType) {
                 // Check uniqueness before updating
-                Optional<AccountAuth> duplicate = accountAuthRepository.findByFieldTypeAndFieldValue(fieldType, input.getFieldValue());
+                Optional<AccountAuth> duplicate = accountAuthRepository.findByFieldTypeAndFieldValueAndDeletedAtIsNull(fieldType, input.getFieldValue());
                 if (duplicate.isPresent() && !duplicate.get().getId().equals(aa.getId())) {
                     throw new IllegalArgumentException("Auth field already exists: " + fieldType + " = " + input.getFieldValue());
                 }
@@ -105,7 +105,7 @@ public class AccountServiceImpl implements AccountService {
      */
     @Override
     public void resetPassword(UUID accountId, AdminResetPasswordRequest input) {
-        Account account = accountRepository.findById(accountId)
+        Account account = accountRepository.findByIdAndDeletedAtIsNull(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
         account.setPassword(PasswordHelper.hashPassword(input.getNewPassword(), account.getSecretKey()));
         accountRepository.save(account);
@@ -116,7 +116,7 @@ public class AccountServiceImpl implements AccountService {
      */
     @Override
     public void unlockAccount(UUID accountId) {
-        Account account = accountRepository.findById(accountId)
+        Account account = accountRepository.findByIdAndDeletedAtIsNull(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
         account.setAccessDeniedUntil(null);
         account.setWrongLoginCount(0);
@@ -143,7 +143,7 @@ public class AccountServiceImpl implements AccountService {
         response.setAccessDeniedUntil(account.getAccessDeniedUntil());
 
         // Map auth methods
-        response.setAuthMethods(accountAuthRepository.findAllByAccountId(accountId).stream().map(auth -> {
+        response.setAuthMethods(accountAuthRepository.findAllByAccountIdAndDeletedAtIsNull(accountId).stream().map(auth -> {
             var item = new AccountDetailDataResponse.AuthMethodItem();
             item.setId(auth.getId());
             item.setFieldType(auth.getFieldType().name());
@@ -152,19 +152,19 @@ public class AccountServiceImpl implements AccountService {
         }).toList());
 
         // Map app accesses
-        response.setAppAccesses(appAccessRepository.findAllByAccountId(accountId).stream().map(access -> {
+        response.setAppAccesses(appAccessRepository.findAllByAccountIdAndDeletedAtIsNullAndAppDeletedAtIsNull(accountId).stream().map(access -> {
             var item = new AccountDetailDataResponse.AppAccessItem();
             item.setId(access.getId());
             item.setAppCode(access.getApp() != null ? access.getApp().getCode() : null);
             item.setAppName(access.getApp() != null ? access.getApp().getName() : null);
-            item.setRoleCode(access.getRole() != null ? access.getRole().getCode() : null);
-            item.setRoleName(access.getRole() != null ? access.getRole().getName() : null);
+            item.setRoleCode(access.getRole() != null && access.getRole().getDeletedAt() == null ? access.getRole().getCode() : null);
+            item.setRoleName(access.getRole() != null && access.getRole().getDeletedAt() == null ? access.getRole().getName() : null);
             item.setScope(access.getScope());
             return item;
         }).toList());
 
         // Map sessions
-        response.setSessions(accountSessionRepository.findAllByAccountId(accountId).stream().map(session -> {
+        response.setSessions(accountSessionRepository.findAllByAccountIdAndDeletedAtIsNullAndAppDeletedAtIsNull(accountId).stream().map(session -> {
             var item = new AccountDetailDataResponse.SessionItem();
             item.setId(session.getId());
             item.setAppCode(session.getApp() != null ? session.getApp().getCode() : null);
@@ -203,8 +203,8 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional
     public void softDelete(UUID accountId) {
-        var entity = accountRepository.findById(accountId)
+        var entity = accountRepository.findByIdAndDeletedAtIsNull(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
-        entity.setDeletedAt(LocalDateTime.now());
+        entity.markDeleted(Instant.now());
     }
 }

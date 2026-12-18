@@ -9,9 +9,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface AccountSessionRepository extends JpaRepository<AccountSession, UUID> {
-    Optional<AccountSession> findByAccountIdAndAppId(UUID accountId, UUID appId);
+
+    Optional<AccountSession> findByIdAndDeletedAtIsNull(UUID id);
+    Optional<AccountSession> findByAccountIdAndAppIdAndDeletedAtIsNull(UUID accountId, UUID appId);
     void deleteAllByAccountId(UUID accountId);
 
     @EntityGraph(attributePaths = "app")
-    List<AccountSession> findAllByAccountId(UUID accountId);
+    List<AccountSession> findAllByAccountIdAndDeletedAtIsNullAndAppDeletedAtIsNull(UUID accountId);
 }

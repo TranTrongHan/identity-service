@@ -3,6 +3,7 @@ package com.luketran.identity.entity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hantran.boot.data.entity.BaseEntity;
 
 import java.util.UUID;
 
@@ -10,7 +11,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "app_role")
-public class AppRole extends BaseJpaEntity {
+public class AppRole extends BaseEntity {
 
     @Column(name = "app_id", nullable = false)
     private UUID appId;
