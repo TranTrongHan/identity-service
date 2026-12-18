@@ -1,21 +1,23 @@
 package com.luketran.identity.entity;
 
+import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.util.List;
 import java.util.UUID;
 
 @Getter
 @Setter
-public class AppRole extends BaseEntity {
+@Entity
+@Table(name = "app_role")
+public class AppRole extends BaseJpaEntity {
 
+    @Column(name = "app_id", nullable = false)
     private UUID appId;
 
+    @Column(name = "code", nullable = false, length = 100)
     private String code;
 
+    @Column(name = "name", nullable = false, length = 200)
     private String name;
-
-    // === Relations ===
-    private List<AppRolePermission> permissionItems;
 }

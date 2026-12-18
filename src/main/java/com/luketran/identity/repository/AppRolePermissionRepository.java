@@ -1,17 +1,12 @@
 package com.luketran.identity.repository;
 
 import com.luketran.identity.entity.AppRolePermission;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 import java.util.UUID;
 
-public interface AppRolePermissionRepository extends BaseRepository<AppRolePermission> {
-
+public interface AppRolePermissionRepository extends JpaRepository<AppRolePermission, UUID> {
     List<AppRolePermission> findAllByRoleId(UUID roleId);
-
-    AppRolePermission save(AppRolePermission appRolePermission);
-
-    void deleteByRoleIdAndPermissionId(UUID roleId, UUID permissionId);
-
     void deleteAllByRoleId(UUID roleId);
 }

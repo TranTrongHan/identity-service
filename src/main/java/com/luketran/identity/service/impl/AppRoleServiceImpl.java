@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,7 +28,6 @@ public class AppRoleServiceImpl implements AppRoleService {
     @Transactional
     public UUID create(AppRoleCreateRequest input) {
         AppRole role = new AppRole();
-        role.setId(UUID.randomUUID());
         role.setAppId(input.getAppId());
         role.setCode(input.getCode());
         role.setName(input.getName());
@@ -41,12 +41,11 @@ public class AppRoleServiceImpl implements AppRoleService {
         AppRole role = appRoleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppRole not found"));
         if (input.getName() != null) role.setName(input.getName());
-        appRoleRepository.save(role);
     }
 
     @Override
     public List<AppRoleDataResponse> findAll() {
-        return appRoleRepository.findAllActive().stream().map(role -> {
+        return appRoleRepository.findAllByDeletedAtIsNull().stream().map(role -> {
             AppRoleDataResponse dto = new AppRoleDataResponse();
             dto.setId(role.getId());
             dto.setAppId(role.getAppId());
@@ -60,9 +59,9 @@ public class AppRoleServiceImpl implements AppRoleService {
     @Override
     @Transactional
     public void softDelete(UUID id) {
-        appRoleRepository.findById(id)
+        var entity = appRoleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppRole not found"));
-        appRoleRepository.softDelete(id);
+        entity.setDeletedAt(LocalDateTime.now());
     }
 
     @Override
@@ -72,10 +71,11 @@ public class AppRoleServiceImpl implements AppRoleService {
                 .orElseThrow(() -> new ResourceNotFoundException("AppRole not found"));
 
         appRolePermissionRepository.deleteAllByRoleId(roleId);
+        // Delete old pairs before Hibernate inserts replacements under the unique constraint.
+        appRolePermissionRepository.flush();
 
         for (UUID permissionId : input.getPermissionIds()) {
             AppRolePermission rp = new AppRolePermission();
-            rp.setId(UUID.randomUUID());
             rp.setRoleId(roleId);
             rp.setPermissionId(permissionId);
             appRolePermissionRepository.save(rp);

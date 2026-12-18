@@ -136,7 +136,7 @@ public class IdentityServiceImpl implements IdentityService {
 
     private String generateAccessToken(Account account, App app) {
         // Load AppAccess (account ↔ app relationship + role + scope)
-        AppAccess access = appAccessRepository.findByAccountIdAndAppId(account.getId(), app.getId())
+        AppAccess access = appAccessRepository.findByAccountIdAndAppIdAndDeletedAtIsNull(account.getId(), app.getId())
                 .orElseThrow(() -> new AuthenticationException("No access to this app"));
 
         // Resolve role + effective scope
@@ -144,7 +144,7 @@ public class IdentityServiceImpl implements IdentityService {
         Set<String> rolePermissionCodes = new HashSet<>();
 
         // Load all permissions for this app (dùng cho scope resolution + mapping IDs → codes)
-        List<AppPermission> allPermissions = appPermissionRepository.findAllActiveByAppId(app.getId());
+        List<AppPermission> allPermissions = appPermissionRepository.findAllByAppIdAndDeletedAtIsNull(app.getId());
 
         if (access.getRoleId() != null) {
             // Load AppRole entity (cần code + name cho JWT claims: roleCode, roleName)
@@ -263,7 +263,7 @@ public class IdentityServiceImpl implements IdentityService {
         }
 
         // 5. Tìm hoặc tạo AppAccess
-        Optional<AppAccess> existingAccess = appAccessRepository.findByAccountIdAndAppId(account.getId(), app.getId());
+        Optional<AppAccess> existingAccess = appAccessRepository.findByAccountIdAndAppIdAndDeletedAtIsNull(account.getId(), app.getId());
         if (existingAccess.isEmpty()) {
             AppAccess newAccess = new AppAccess();
             newAccess.setAccountId(account.getId());
@@ -272,7 +272,7 @@ public class IdentityServiceImpl implements IdentityService {
 
             // Resolve role nếu có
             if (request.getRoleCode() != null && !request.getRoleCode().isBlank()) {
-                AppRole role = appRoleRepository.findByCodeAndAppId(request.getRoleCode(), app.getId())
+                AppRole role = appRoleRepository.findByCodeAndAppIdAndDeletedAtIsNull(request.getRoleCode(), app.getId())
                         .orElse(null);
                 if (role != null) {
                     newAccess.setRoleId(role.getId());

@@ -27,7 +27,6 @@ A **Identity & Access Management (IAM)** microservice built with Java Spring Boo
 | ORM | Spring Data JPA / Hibernate |
 | Migration | Flyway |
 | Validation | Jakarta Bean Validation |
-| Mapping | MapStruct 1.6 (compile-time) |
 | API Docs | SpringDoc OpenAPI 3.0.3 (Swagger UI) |
 | Build | Maven (single module) |
 
@@ -48,8 +47,8 @@ identity-service/
 |   +-- IdentityApplication.java
 |   +-- controller/         # Admin and common endpoints
 |   +-- service/            # Interfaces and impl/ implementations
-|   +-- repository/         # AppRepository and other persistence interfaces
-|   +-- entity/             # App and remaining business models
+|   +-- repository/         # Spring Data JPA repositories
+|   +-- entity/             # JPA entities and BaseJpaEntity
 |   +-- dto/                # Request and response types
 |   +-- config/
 |   +-- security/
@@ -58,7 +57,6 @@ identity-service/
 |   +-- converter/
 |   +-- enums/
 |   +-- helper/
-|   +-- mapper/
 +-- src/main/resources/
 |   +-- application.yaml
 |   +-- db/migration/       # Flyway V1-V7
@@ -67,7 +65,7 @@ identity-service/
 +-- docs/
 ```
 
-The remaining features still use `entity.jpa`, `repository.jpa`, `repository.adapter` and MapStruct during the [migration](docs/REFACTOR_DECISIONS.md).
+Each table maps to one entity and one Spring Data repository. Services map results to response DTOs inside the transaction when they need related data. See the [migration plan](docs/REFACTOR_DECISIONS.md).
 
 ---
 
@@ -236,7 +234,6 @@ On Windows, run `./verify-identity.ps1` in PowerShell for the full build and HTT
 | **Refresh token = session UUID (not JWT)** | Server-side revocation. Force-logout deletes session instantly. |
 | **Password hash with per-account secret key** | Extra entropy beyond BCrypt salt. Secret key stored alongside account. |
 | **Package by layer** | Controllers handle HTTP, services manage transactions and repositories handle persistence. |
-| **MapStruct over ModelMapper** | Compile-time generation = zero reflection, type-safe, debuggable |
 | **Flyway over Hibernate ddl-auto** | Production-safe. Versioned, reviewable migrations. |
 | **Soft-delete pattern** | Set `deleted_at` timestamp instead of hard delete. Recoverable. |
 

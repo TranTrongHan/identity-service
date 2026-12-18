@@ -134,6 +134,106 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void accountDetailsIncludeAuthAccessAndSessionWithoutSecrets() {
+        String token = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        var details = request(GET, "/Admin/Account/" + adminId, token, null, 200);
+        assertThat(details.read("$.data.authMethods[0].fieldValue", String.class)).isEqualTo("itadmin");
+        assertThat(details.read("$.data.appAccesses[0].appCode", String.class)).isEqualTo("IDENTITY");
+        assertThat(details.read("$.data.sessions[0].appCode", String.class)).isEqualTo("IDENTITY");
+        assertThat(details.jsonString()).doesNotContain("secretKey", "password", "signingKey", KEY);
+    }
+
+    @Test
+    void createdAccountCanLogInUntilAdminRevokesSessionAndDeletesAccess() {
+        String token = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        String id = request(POST, "/Admin/Account", token, """
+                {"name":"itmember","userName":"itmember","password":"test-password"}
+                """, 200).read("$.data");
+        String accessId = request(POST, "/Admin/AppAccess", token, """
+                {"accountId":"%s","appCode":"IDENTITY"}
+                """.formatted(id), 200).read("$.data");
+        String path = "/Admin/AppAccess/IDENTITY/" + id;
+        var access = request(GET, path, token, null, 200);
+        assertThat(access.read("$.data.id", String.class)).isEqualTo(accessId);
+        assertThat(access.jsonString()).doesNotContain("signingKey", "googleClientSecret", "password", KEY);
+
+        String session = login("itmember", "test-password", 200).read("$.data.refreshToken");
+        String logout = "/Admin/Account/" + id + "/ForceLogout";
+        request(PUT, logout, token, null, 200);
+        assertThat(request(GET, logout, token, null, 200).read("$.data", Boolean.class)).isTrue();
+        assertError(refresh(session, 401), "SESSION_INVALID");
+        request(DELETE, "/Admin/AppAccess/" + accessId, token, null, 200);
+        request(GET, path, token, null, 404);
+        request(DELETE, "/Admin/Account/" + id, token, null, 200);
+        var active = request(GET, "/Admin/Account?name=itmember", token, null, 200);
+        assertThat(active.read("$.data.total", Integer.class)).isZero();
+        var inactive = request(GET, "/Admin/Account?name=itmember&status=INACTIVE", token, null, 200);
+        assertThat(inactive.read("$.data.items[0].id", String.class)).isEqualTo(id);
+    }
+
+    @Test
+    void rolePermissionsCanBeAssignedAndReplaced() {
+        String token = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        String app = request(POST, APPS, token, """
+                {"code":"RBAC","name":"RBAC","signingKey":"%s","tokenLifetimeMinutes":10,"sessionLifetimeMinutes":60}
+                """.formatted(KEY), 200).read("$.data");
+        String role = request(POST, "/Admin/AppRole", token, """
+                {"appId":"%s","code":"viewer","name":"Viewer"}
+                """.formatted(app), 200).read("$.data");
+        request(POST, "/Admin/AppPermission/Setup", token, """
+                {"appCode":"RBAC","permissions":[{"code":"read","name":"Read","includePermissionCodes":[]}]}
+                """, 200);
+        String permission = request(GET, "/Admin/AppPermission/All?appCode=RBAC", token, null, 200)
+                .read("$.data[0].id");
+        request(POST, "/Admin/AppPermission/Setup", token, """
+                {"appCode":"RBAC","permissions":[{"id":"%s","code":"edit","name":"Edit"}]}
+                """.formatted(UUID.randomUUID()), 404);
+        assertThat(request(GET, "/Admin/AppPermission/All?appCode=RBAC", token, null, 200)
+                .read("$.data[0].id", String.class)).isEqualTo(permission);
+        String path = "/Admin/AppRole/" + role + "/Permission";
+        String body = """
+                {"permissionIds":["%s"]}
+                """.formatted(permission);
+        request(PUT, path, token, body, 200);
+        request(PUT, path, token, body, 200);
+        assertThat(jdbc.queryForList("select permission_id from app_role_permission where role_id = ?",
+                UUID.class, UUID.fromString(role))).containsExactly(UUID.fromString(permission));
+    }
+
+    @Test
+    void passwordResetUpdatesAccountAndConsumesRequest() {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itreset", "reader");
+        jdbc.update("""
+                insert into account_auth (id, account_id, field_type, field_value, created_at)
+                values (?, ?, 2, 'reset@example.test', now())
+                """, UUID.randomUUID(), id);
+        String path = "/Identity/ResetPassword";
+        String requestId = request(POST, path, null, """
+                {"appCode":"IDENTITY","email":"reset@example.test"}
+                """, 200).read("$.data.id");
+        String body = """
+                {"requestId":"%s","newPassword":"changed-password"}
+                """.formatted(requestId);
+        request(PUT, path, null, body, 200);
+        login("itreset", "changed-password", 200);
+        request(PUT, path, null, body, 404);
+    }
+
+    @Test
+    void googleAuthorizationUrlUsesPersistedState() {
+        jdbc.update("update app set google_client_id = 'test-client' where id = ?", appId);
+        String url = request(POST, "/Identity/Auth/Google", null, """
+                {"appCode":"IDENTITY","redirectUri":"https://example.test/callback"}
+                """, 200).read("$.data.url");
+        UUID state = jdbc.queryForObject("""
+                select state from app_google_state
+                where app_id = ? and redirect_uri = 'https://example.test/callback' and expired_at > now()
+                """, UUID.class, appId);
+        assertThat(url).contains("&state=" + state);
+    }
+
+    @Test
     void adminRequiresAuthentication() {
         assertError(request(GET, APPS + "/All", null, null, 401), "UNAUTHORIZED");
     }

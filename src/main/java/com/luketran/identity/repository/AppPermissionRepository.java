@@ -1,22 +1,11 @@
 package com.luketran.identity.repository;
 
 import com.luketran.identity.entity.AppPermission;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
-public interface AppPermissionRepository extends BaseRepository<AppPermission> {
-
-    Optional<AppPermission> findById(UUID id);
-
-    List<AppPermission> findAllActiveByAppId(UUID appId);
-
-    List<AppPermission> findAllByAppId(UUID appId);
-
-    AppPermission save(AppPermission appPermission);
-
-    void deleteById(UUID id);
-
-    void softDelete(UUID id);
+public interface AppPermissionRepository extends JpaRepository<AppPermission, UUID> {
+    List<AppPermission> findAllByAppIdAndDeletedAtIsNull(UUID appId);
 }

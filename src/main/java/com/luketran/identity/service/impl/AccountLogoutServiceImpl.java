@@ -36,7 +36,6 @@ public class AccountLogoutServiceImpl implements AccountLogoutService {
         // 2. Tạo flag nếu chưa có
         if (accountLogoutRepository.findByAccountId(accountId).isEmpty()) {
             AccountLogout logout = new AccountLogout();
-            logout.setId(UUID.randomUUID());
             logout.setAccountId(accountId);
             accountLogoutRepository.save(logout);
         }

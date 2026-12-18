@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -35,7 +36,7 @@ public class AppPermissionServiceImpl implements AppPermissionService {
                 .orElseThrow(() -> new ResourceNotFoundException("App not found with code: " + input.getAppCode()));
 
         // 2. Lấy permissions hiện tại của app
-        List<AppPermission> existing = appPermissionRepository.findAllActiveByAppId(app.getId());
+        List<AppPermission> existing = appPermissionRepository.findAllByAppIdAndDeletedAtIsNull(app.getId());
 
         // 3. Xóa permissions không còn trong input
         Set<UUID> inputIds = input.getPermissions().stream()
@@ -49,30 +50,29 @@ public class AppPermissionServiceImpl implements AppPermissionService {
             }
         }
 
+        appPermissionRepository.flush();
+
         // 4. Upsert từng permission
         Map<UUID, AppPermission> existingMap = existing.stream()
                 .collect(Collectors.toMap(AppPermission::getId, p -> p));
 
         for (AppPermissionSetupItemRequest item : input.getPermissions()) {
-            if (item.getId() != null && existingMap.containsKey(item.getId())) {
-                // UPDATE
-                AppPermission perm = existingMap.get(item.getId());
-                perm.setCode(item.getCode());
-                perm.setName(item.getName());
-                perm.setGroupName(item.getGroupName());
-                perm.setDescription(item.getDescription());
-                perm.setIncludePermissionCodes(item.getIncludePermissionCodes());
-                appPermissionRepository.save(perm);
-            } else {
-                // CREATE
-                AppPermission perm = new AppPermission();
-                perm.setId(item.getId() != null ? item.getId() : UUID.randomUUID());
+            AppPermission perm;
+            if (item.getId() == null) {
+                perm = new AppPermission();
                 perm.setAppId(app.getId());
-                perm.setCode(item.getCode());
-                perm.setName(item.getName());
-                perm.setGroupName(item.getGroupName());
-                perm.setDescription(item.getDescription());
-                perm.setIncludePermissionCodes(item.getIncludePermissionCodes());
+            } else {
+                perm = existingMap.get(item.getId());
+                if (perm == null) {
+                    throw new ResourceNotFoundException("AppPermission not found");
+                }
+            }
+            perm.setCode(item.getCode());
+            perm.setName(item.getName());
+            perm.setGroupName(item.getGroupName());
+            perm.setDescription(item.getDescription());
+            perm.setIncludePermissionCodes(item.getIncludePermissionCodes());
+            if (item.getId() == null) {
                 appPermissionRepository.save(perm);
             }
         }
@@ -82,13 +82,12 @@ public class AppPermissionServiceImpl implements AppPermissionService {
                 .map(AppPermissionSetupItemRequest::getCode)
                 .collect(Collectors.toSet());
 
-        List<AppAccess> appAccesses = appAccessRepository.findAllActiveByAppId(app.getId());
+        List<AppAccess> appAccesses = appAccessRepository.findAllByAppIdAndDeletedAtIsNull(app.getId());
         for (AppAccess access : appAccesses) {
             if (access.getScope() != null && !access.getScope().isBlank()) {
                 String filtered = ScopeHelper.filterToKnownPermissions(access.getScope(), currentCodes);
                 if (!access.getScope().equals(filtered)) {
                     access.setScope(filtered);
-                    appAccessRepository.save(access);
                 }
             }
         }
@@ -98,7 +97,7 @@ public class AppPermissionServiceImpl implements AppPermissionService {
     public List<AppPermissionDataResponse> findAllActiveByAppCode(String appCode) {
         App app = appRepository.findByCode(appCode)
                 .orElseThrow(() -> new ResourceNotFoundException("App not found with code: " + appCode));
-        return appPermissionRepository.findAllActiveByAppId(app.getId()).stream().map(perm -> {
+        return appPermissionRepository.findAllByAppIdAndDeletedAtIsNull(app.getId()).stream().map(perm -> {
             AppPermissionDataResponse dto = new AppPermissionDataResponse();
             dto.setId(perm.getId());
             dto.setAppId(perm.getAppId());
@@ -115,8 +114,8 @@ public class AppPermissionServiceImpl implements AppPermissionService {
     @Override
     @Transactional
     public void softDelete(UUID id) {
-        appPermissionRepository.findById(id)
+        var entity = appPermissionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppPermission not found"));
-        appPermissionRepository.softDelete(id);
+        entity.setDeletedAt(LocalDateTime.now());
     }
 }

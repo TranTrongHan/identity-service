@@ -14,13 +14,18 @@ import com.luketran.identity.helper.PasswordHelper;
 import com.luketran.identity.helper.RandomHelper;
 import com.luketran.identity.repository.AccountAuthRepository;
 import com.luketran.identity.repository.AccountRepository;
+import com.luketran.identity.repository.AccountSessionRepository;
+import com.luketran.identity.repository.AppAccessRepository;
 import com.luketran.identity.service.AccountService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,6 +36,9 @@ import java.util.UUID;
 public class AccountServiceImpl implements AccountService {
     AccountRepository accountRepository;
     AccountAuthRepository accountAuthRepository;
+    AccountSessionRepository accountSessionRepository;
+    AppAccessRepository appAccessRepository;
+
     @Override
     @Transactional
     public UUID create(AccountCreateInputRequest input) {
@@ -120,8 +128,9 @@ public class AccountServiceImpl implements AccountService {
      * @return
      */
     @Override
+    @Transactional(readOnly = true)
     public AccountDetailDataResponse retreive(UUID accountId) {
-        Account account = accountRepository.findWithDetails(accountId)
+        Account account = accountRepository.findByIdAndDeletedAtIsNull(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
 
         AccountDetailDataResponse response = new AccountDetailDataResponse();
@@ -134,51 +143,49 @@ public class AccountServiceImpl implements AccountService {
         response.setAccessDeniedUntil(account.getAccessDeniedUntil());
 
         // Map auth methods
-        if (account.getAuthMethods() != null) {
-            response.setAuthMethods(account.getAuthMethods().stream().map(auth -> {
-                var item = new AccountDetailDataResponse.AuthMethodItem();
-                item.setId(auth.getId());
-                item.setFieldType(auth.getFieldType().name());
-                item.setFieldValue(auth.getFieldValue());
-                return item;
-            }).toList());
-        }
+        response.setAuthMethods(accountAuthRepository.findAllByAccountId(accountId).stream().map(auth -> {
+            var item = new AccountDetailDataResponse.AuthMethodItem();
+            item.setId(auth.getId());
+            item.setFieldType(auth.getFieldType().name());
+            item.setFieldValue(auth.getFieldValue());
+            return item;
+        }).toList());
 
         // Map app accesses
-        if (account.getAppAccesses() != null) {
-            response.setAppAccesses(account.getAppAccesses().stream().map(access -> {
-                var item = new AccountDetailDataResponse.AppAccessItem();
-                item.setId(access.getId());
-                item.setAppCode(access.getApp() != null ? access.getApp().getCode() : null);
-                item.setAppName(access.getApp() != null ? access.getApp().getName() : null);
-                item.setRoleCode(access.getRole() != null ? access.getRole().getCode() : null);
-                item.setRoleName(access.getRole() != null ? access.getRole().getName() : null);
-                item.setScope(access.getScope());
-                return item;
-            }).toList());
-        }
+        response.setAppAccesses(appAccessRepository.findAllByAccountId(accountId).stream().map(access -> {
+            var item = new AccountDetailDataResponse.AppAccessItem();
+            item.setId(access.getId());
+            item.setAppCode(access.getApp() != null ? access.getApp().getCode() : null);
+            item.setAppName(access.getApp() != null ? access.getApp().getName() : null);
+            item.setRoleCode(access.getRole() != null ? access.getRole().getCode() : null);
+            item.setRoleName(access.getRole() != null ? access.getRole().getName() : null);
+            item.setScope(access.getScope());
+            return item;
+        }).toList());
 
         // Map sessions
-        if (account.getSessions() != null) {
-            response.setSessions(account.getSessions().stream().map(session -> {
-                var item = new AccountDetailDataResponse.SessionItem();
-                item.setId(session.getId());
-                item.setAppCode(session.getApp() != null ? session.getApp().getCode() : null);
-                item.setExpiredAt(session.getExpiredAt());
-                item.setCreatedAt(session.getCreatedAt());
-                return item;
-            }).toList());
-        }
+        response.setSessions(accountSessionRepository.findAllByAccountId(accountId).stream().map(session -> {
+            var item = new AccountDetailDataResponse.SessionItem();
+            item.setId(session.getId());
+            item.setAppCode(session.getApp() != null ? session.getApp().getCode() : null);
+            item.setExpiredAt(session.getExpiredAt());
+            item.setCreatedAt(session.getCreatedAt());
+            return item;
+        }).toList());
 
         return response;
     }
 
     @Override
     public PageResponse<AccountDetailDataResponse.AccountListItem> getPage(AccountFilterRequest filter) {
-        String statusStr = filter.getStatus() != null ? filter.getStatus().name() : null;
-        List<Account> accounts = accountRepository.findPage(
-                filter.getName(), statusStr, filter.getOffset(), filter.getSize());
-        long total = accountRepository.count(filter.getName(), statusStr);
+        Boolean active = switch (filter.getStatus()) {
+            case ACTIVE -> true;
+            case INACTIVE -> false;
+            case null -> null;
+            case ALL -> null;
+        };
+        var pageable = PageRequest.of(Math.max(filter.getPage(), 1) - 1, filter.getSize(), Sort.by("createdAt").descending());
+        var accounts = accountRepository.findFiltered(filter.getName(), active, pageable);
 
         List<AccountDetailDataResponse.AccountListItem> items = accounts.stream().map(account -> {
             var item = new AccountDetailDataResponse.AccountListItem();
@@ -190,13 +197,14 @@ public class AccountServiceImpl implements AccountService {
             return item;
         }).toList();
 
-        return PageResponse.of(items, total, filter.getPage(), filter.getSize());
+        return PageResponse.of(items, accounts.getTotalElements(), filter.getPage(), filter.getSize());
     }
 
     @Override
+    @Transactional
     public void softDelete(UUID accountId) {
-        accountRepository.findById(accountId)
+        var entity = accountRepository.findById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
-        accountRepository.softDelete(accountId);
+        entity.setDeletedAt(LocalDateTime.now());
     }
 }

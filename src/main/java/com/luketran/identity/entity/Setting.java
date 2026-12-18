@@ -1,19 +1,25 @@
 package com.luketran.identity.entity;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
 
-/**
- * Setting entity — cấu hình hệ thống dạng key-value.
- * Primary key là code (String), không extends BaseEntity (không cần UUID/timestamps).
- */
 @Getter
 @Setter
+@Entity
+@Table(name = "setting")
 public class Setting {
 
+    @Id
+    @Column(name = "code", length = 100)
     private String code;
 
+    @Column(name = "value", length = 500)
     private String value;
 
+    @Column(name = "description", length = 500)
     private String description;
 }

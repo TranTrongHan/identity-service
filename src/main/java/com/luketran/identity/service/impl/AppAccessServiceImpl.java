@@ -2,6 +2,7 @@ package com.luketran.identity.service.impl;
 
 import com.luketran.identity.dto.request.AppAccessCreateRequest;
 import com.luketran.identity.dto.request.AppAccessUpdateRequest;
+import com.luketran.identity.dto.response.AppAccessDataResponse;
 import com.luketran.identity.entity.App;
 import com.luketran.identity.entity.AppAccess;
 import com.luketran.identity.entity.AppPermission;
@@ -17,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -40,7 +42,7 @@ public class AppAccessServiceImpl implements AppAccessService {
         // 2. Resolve Role (optional)
         UUID roleId = null;
         if (input.getRoleCode() != null && !input.getRoleCode().isBlank()) {
-            AppRole role = appRoleRepository.findByCodeAndAppId(input.getRoleCode(), app.getId())
+            AppRole role = appRoleRepository.findByCodeAndAppIdAndDeletedAtIsNull(input.getRoleCode(), app.getId())
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "AppRole not found with code: " + input.getRoleCode() + " in app: " + input.getAppCode()));
             roleId = role.getId();
@@ -73,7 +75,7 @@ public class AppAccessServiceImpl implements AppAccessService {
                 // Empty string = remove role
                 access.setRoleId(null);
             } else {
-                AppRole role = appRoleRepository.findByCodeAndAppId(input.getRoleCode(), access.getAppId())
+                AppRole role = appRoleRepository.findByCodeAndAppIdAndDeletedAtIsNull(input.getRoleCode(), access.getAppId())
                         .orElseThrow(() -> new ResourceNotFoundException(
                                 "AppRole not found with code: " + input.getRoleCode()));
                 access.setRoleId(role.getId());
@@ -84,27 +86,26 @@ public class AppAccessServiceImpl implements AppAccessService {
         if (input.getScope() != null) {
             access.setScope(validateScope(input.getScope(), access.getAppId()));
         }
-
-        // 4. Save
-        appAccessRepository.save(access);
     }
 
     @Override
-    public AppAccess getByAppCodeAndAccountId(String appCode, UUID accountId) {
+    public AppAccessDataResponse getByAppCodeAndAccountId(String appCode, UUID accountId) {
         App app = appRepository.findByCode(appCode)
                 .orElseThrow(() -> new ResourceNotFoundException("App not found with code: " + appCode));
 
-        return appAccessRepository.findByAccountIdAndAppId(accountId, app.getId())
+        AppAccess access = appAccessRepository.findByAccountIdAndAppIdAndDeletedAtIsNull(accountId, app.getId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "AppAccess not found for account " + accountId + " in app " + appCode));
+        return new AppAccessDataResponse(access.getId(), access.getAccountId(), access.getAppId(),
+                access.getRoleId(), access.getScope(), access.getCreatedAt(), access.getDeletedAt(), null, null);
     }
 
     @Override
     @Transactional
     public void softDelete(UUID id) {
-        appAccessRepository.findById(id)
+        var entity = appAccessRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AppAccess not found"));
-        appAccessRepository.softDelete(id);
+        entity.setDeletedAt(LocalDateTime.now());
     }
 
     private String validateScope(String scope, UUID appId) {
@@ -112,7 +113,7 @@ public class AppAccessServiceImpl implements AppAccessService {
             return "";
         }
 
-        Set<String> knownCodes = appPermissionRepository.findAllActiveByAppId(appId).stream()
+        Set<String> knownCodes = appPermissionRepository.findAllByAppIdAndDeletedAtIsNull(appId).stream()
                 .map(AppPermission::getCode)
                 .collect(Collectors.toSet());
 

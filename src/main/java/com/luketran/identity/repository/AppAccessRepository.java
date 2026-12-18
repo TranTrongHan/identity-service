@@ -1,20 +1,18 @@
 package com.luketran.identity.repository;
 
 import com.luketran.identity.entity.AppAccess;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface AppAccessRepository extends BaseRepository<AppAccess> {
+public interface AppAccessRepository extends JpaRepository<AppAccess, UUID> {
+    Optional<AppAccess> findByAccountIdAndAppIdAndDeletedAtIsNull(UUID accountId, UUID appId);
 
-    Optional<AppAccess> findByAccountIdAndAppId(UUID accountId, UUID appId);
+    List<AppAccess> findAllByAppIdAndDeletedAtIsNull(UUID appId);
 
-    List<AppAccess> findAllActiveByAppId(UUID appId);
-
-    AppAccess save(AppAccess appAccess);
-
-    void deleteById(UUID id);
-
-    void softDelete(UUID id);
+    @EntityGraph(attributePaths = {"app", "role"})
+    List<AppAccess> findAllByAccountId(UUID accountId);
 }

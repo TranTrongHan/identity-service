@@ -1,14 +1,19 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Hoàn thành bước 2 trên nhánh `codex/simplify-identity-service`. Bước 3 sẽ hợp nhất các model và repository còn lại theo mẫu App.
+**Trạng thái** — Hoàn thành bước 3 trên nhánh `codex/simplify-identity-service`. Bước 4 sẽ tích hợp Hantran Data, tạo baseline trên database mới và triển khai Setup.
+
+**Kết quả bước 3** — Mỗi bảng có một entity và một Spring Data repository. Đã bỏ các package `entity.jpa`, `repository.jpa`, `repository.adapter`, `mapper` và dependency MapStruct. `Setting` giữ khóa chuỗi. Các bảng có xóa mềm vẫn dùng `BaseJpaEntity` nội bộ cho đến bước 4.
+
+- Truy vấn chi tiết tài khoản tải riêng thông tin xác thực, quyền truy cập và phiên trong transaction chỉ đọc. `@EntityGraph` tải các quan hệ cần cho DTO. Tra cứu AppAccess dùng DTO để giữ JSON cũ và tránh lộ bí mật.
+- Hibernate sinh UUID khi thêm mới. Gán lại permission cho role ghi thao tác xóa trước khi thêm lại cặp khóa. Setup permission dùng ID để cập nhật trong app hiện tại. ID lạ trả 404 và rollback, bỏ trống ID để tạo mới.
+- `verify-identity.ps1` đạt 18/18 test, gồm 12 test HTTP trên PostgreSQL tạm với V1–V7. Năm test mới kiểm tra chi tiết tài khoản, vòng đời Account/AppAccess và Force Logout, role và permission, đặt lại mật khẩu một lần và lưu Google OAuth state. Chưa thử trao đổi mã với Google.
+- Cần xử lý trước khi triển khai thực tế. Luồng reset hiện trả ID trực tiếp cho người gọi công khai và chấp nhận ID đó để đổi mật khẩu. Bước 3 giữ hành vi cũ. Cần chuyển sang xác minh quyền sở hữu email và gửi mã qua kênh riêng.
 
 **Kết quả bước 2** — Đã chuyển toàn bộ package và test sang cấu trúc phân tầng. `IdentityApplication` ở package gốc dùng cơ chế quét mặc định của Spring Boot. Riêng App đã dùng chung một entity và một Spring Data repository. Các nghiệp vụ khác tạm giữ `entity.jpa`, `repository.jpa`, `repository.adapter` và `mapper`. App còn kế thừa `BaseJpaEntity` của Identity cho đến khi chuyển schema và tích hợp Hantran Data ở bước 4.
 
 `verify-identity.ps1` đạt 13/13 test, gồm 7 test HTTP. CRUD App kiểm tra cả dấu xóa mềm trong PostgreSQL và việc loại các trường bí mật khỏi danh sách trả về. JAR chạy độc lập trên PostgreSQL tạm, áp dụng V1–V7 và trả về OpenAPI với login cùng bốn thao tác quản trị App.
 
 **Kết quả bước 1** — Gộp thành một POM và giữ nguyên nội dung 162 file nguồn, tài nguyên và test. `verify-identity.ps1` đạt 13/13 test, gồm 7 test HTTP. Chạy trực tiếp JAR trên PostgreSQL tạm đã áp dụng V1–V7 và trả về OpenAPI có `POST /Identity/Login/Password`. Database mới cho baseline ở bước 4 chưa được tạo.
-
-Khi chuyển mapper ở bước 3, rà soát bốn cảnh báo MapStruct về `deletedAt` trong AccountAuthMapper, AppGoogleStateMapper, ResetPasswordRequestMapper và `account` trong AppAccessMapper.
 
 Mục tiêu là giảm số lớp phải sửa khi thêm nghiệp vụ, dùng lại các thành phần chung của Hantran và vận hành Identity như dịch vụ xác thực tập trung cho nhiều ứng dụng. Các mục 1–5 ghi lại hành vi đã thống nhất. Cây thư mục, tên migration và cách chia commit là đề xuất triển khai. Mục 6–7 mô tả thứ tự thực hiện và cách nghiệm thu.
 

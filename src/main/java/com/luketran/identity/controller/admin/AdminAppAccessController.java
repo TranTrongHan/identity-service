@@ -4,7 +4,7 @@ import com.luketran.identity.dto.request.AppAccessCreateRequest;
 import com.luketran.identity.dto.request.AppAccessUpdateRequest;
 import com.luketran.identity.dto.response.ApiResponse;
 import com.luketran.identity.service.AppAccessService;
-import com.luketran.identity.entity.AppAccess;
+import com.luketran.identity.dto.response.AppAccessDataResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -63,7 +63,7 @@ public class AdminAppAccessController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy AppAccess",
             content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
-    public ApiResponse<AppAccess> getByAppAccount(@PathVariable String appCode, @PathVariable UUID accountId) {
+    public ApiResponse<AppAccessDataResponse> getByAppAccount(@PathVariable String appCode, @PathVariable UUID accountId) {
         return ApiResponse.ok(appAccessService.getByAppCodeAndAccountId(appCode, accountId));
     }
 
