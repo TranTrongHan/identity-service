@@ -35,7 +35,9 @@ A **Identity & Access Management (IAM)** microservice built with Java Spring Boo
 
 ## Architecture
 
-A single Maven project builds the executable Spring Boot JAR. The four existing packages share a classpath. Maven no longer enforces dependencies between layers.
+A single Maven project builds the executable Spring Boot JAR. Spring Boot discovers components, entities and repositories below `com.luketran.identity.IdentityApplication`'s package.
+
+For App management, `AdminAppController` calls `AppService`. Its implementation owns the transaction and uses `AppRepository` directly. The controller returns DTOs to keep signing keys and OAuth secrets out of the response.
 
 ## Project Structure
 
@@ -43,10 +45,20 @@ A single Maven project builds the executable Spring Boot JAR. The four existing 
 identity-service/
 +-- pom.xml
 +-- src/main/java/com/luketran/identity/
-|   +-- domain/             # Business objects and repository interfaces
-|   +-- application/        # Services, DTOs and helpers
-|   +-- infrastructure/     # JPA, MapStruct and token implementation
-|   +-- webapi/             # Main, controllers and security configuration
+|   +-- IdentityApplication.java
+|   +-- controller/         # Admin and common endpoints
+|   +-- service/            # Interfaces and impl/ implementations
+|   +-- repository/         # AppRepository and other persistence interfaces
+|   +-- entity/             # App and remaining business models
+|   +-- dto/                # Request and response types
+|   +-- config/
+|   +-- security/
+|   +-- exception/
+|   +-- client/
+|   +-- converter/
+|   +-- enums/
+|   +-- helper/
+|   +-- mapper/
 +-- src/main/resources/
 |   +-- application.yaml
 |   +-- db/migration/       # Flyway V1-V7
@@ -55,7 +67,7 @@ identity-service/
 +-- docs/
 ```
 
-See the [refactoring plan](docs/REFACTOR_DECISIONS.md) for the target package structure.
+The remaining features still use `entity.jpa`, `repository.jpa`, `repository.adapter` and MapStruct during the [migration](docs/REFACTOR_DECISIONS.md).
 
 ---
 
@@ -223,7 +235,7 @@ On Windows, run `./verify-identity.ps1` in PowerShell for the full build and HTT
 | **Dynamic per-app signing key** | Security isolation between tenants. Key rotation per-app. |
 | **Refresh token = session UUID (not JWT)** | Server-side revocation. Force-logout deletes session instantly. |
 | **Password hash with per-account secret key** | Extra entropy beyond BCrypt salt. Secret key stored alongside account. |
-| **Strict Clean Architecture (domain = pure POJO)** | Domain logic testable without Spring. Infrastructure swappable. |
+| **Package by layer** | Controllers handle HTTP, services manage transactions and repositories handle persistence. |
 | **MapStruct over ModelMapper** | Compile-time generation = zero reflection, type-safe, debuggable |
 | **Flyway over Hibernate ddl-auto** | Production-safe. Versioned, reviewable migrations. |
 | **Soft-delete pattern** | Set `deleted_at` timestamp instead of hard delete. Recoverable. |

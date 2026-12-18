@@ -1,6 +1,10 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Kế hoạch đã được duyệt. Hoàn thành bước 1 trên nhánh `codex/simplify-identity-service`. Bước tiếp theo là chuyển nghiệp vụ App sang package theo tầng.
+**Trạng thái** — Hoàn thành bước 2 trên nhánh `codex/simplify-identity-service`. Bước 3 sẽ hợp nhất các model và repository còn lại theo mẫu App.
+
+**Kết quả bước 2** — Đã chuyển toàn bộ package và test sang cấu trúc phân tầng. `IdentityApplication` ở package gốc dùng cơ chế quét mặc định của Spring Boot. Riêng App đã dùng chung một entity và một Spring Data repository. Các nghiệp vụ khác tạm giữ `entity.jpa`, `repository.jpa`, `repository.adapter` và `mapper`. App còn kế thừa `BaseJpaEntity` của Identity cho đến khi chuyển schema và tích hợp Hantran Data ở bước 4.
+
+`verify-identity.ps1` đạt 13/13 test, gồm 7 test HTTP. CRUD App kiểm tra cả dấu xóa mềm trong PostgreSQL và việc loại các trường bí mật khỏi danh sách trả về. JAR chạy độc lập trên PostgreSQL tạm, áp dụng V1–V7 và trả về OpenAPI với login cùng bốn thao tác quản trị App.
 
 **Kết quả bước 1** — Gộp thành một POM và giữ nguyên nội dung 162 file nguồn, tài nguyên và test. `verify-identity.ps1` đạt 13/13 test, gồm 7 test HTTP. Chạy trực tiếp JAR trên PostgreSQL tạm đã áp dụng V1–V7 và trả về OpenAPI có `POST /Identity/Login/Password`. Database mới cho baseline ở bước 4 chưa được tạo.
 
