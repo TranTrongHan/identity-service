@@ -11,6 +11,10 @@ import java.util.UUID;
 
 @Component
 public class IdentityAuditor implements AuditorAware<String> {
+    private static final class TransactionActor {
+        private String value;
+    }
+
     public void bootstrap() {
         bind("BOOTSTRAP");
     }
@@ -24,14 +28,20 @@ public class IdentityAuditor implements AuditorAware<String> {
     }
 
     private void bind(String actor) {
-        // Spring keeps this resource through Hibernate's commit flush and removes it on completion.
-        TransactionSynchronizationManager.bindSynchronizedResource(IdentityAuditor.class, actor);
+        // Rebinding would restore the previous actor after completion (e.g. SYSTEM on Google login).
+        if (TransactionSynchronizationManager.getResource(IdentityAuditor.class) instanceof TransactionActor current) {
+            current.value = actor;
+            return;
+        }
+        TransactionActor current = new TransactionActor();
+        current.value = actor;
+        TransactionSynchronizationManager.bindSynchronizedResource(IdentityAuditor.class, current);
     }
 
     @Override
     public Optional<String> getCurrentAuditor() {
-        if (TransactionSynchronizationManager.getResource(IdentityAuditor.class) instanceof String actor) {
-            return Optional.of(actor);
+        if (TransactionSynchronizationManager.getResource(IdentityAuditor.class) instanceof TransactionActor current) {
+            return Optional.of(current.value);
         }
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()

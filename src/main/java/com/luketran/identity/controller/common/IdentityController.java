@@ -1,7 +1,6 @@
 package com.luketran.identity.controller.common;
 
 import com.luketran.identity.dto.request.*;
-import com.luketran.identity.dto.response.ApiResponse;
 import com.luketran.identity.dto.response.GoogleAuthUrlResponse;
 import com.luketran.identity.dto.response.TokenDataResponse;
 import com.luketran.identity.service.AccountLogoutService;
@@ -19,6 +18,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
+import response.ApiResponse;
+
 import java.util.UUID;
 
 @RestController
@@ -41,22 +42,17 @@ public class IdentityController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "400",
             description = "Thông tin đăng nhập gửi lên không hợp lệ",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
-            description = "Tên đăng nhập hoặc mật khẩu không chính xác",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
-        ),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(
-            responseCode = "429",
-            description = "Tài khoản tạm thời bị khóa do brute force",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            description = "Thông tin đăng nhập không chính xác hoặc tài khoản đang bị khóa tạm thời",
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
             description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         )
     })
     public ApiResponse<TokenDataResponse> loginByPassword(
@@ -76,7 +72,7 @@ public class IdentityController {
             }
         }
 
-        return ApiResponse.ok(identityService.loginByPassword(request));
+        return ApiResponse.success(identityService.loginByPassword(request));
     }
 
     @PostMapping("/RefreshToken")
@@ -90,21 +86,21 @@ public class IdentityController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "400",
             description = "Refresh token không hợp lệ hoặc rỗng",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Phiên đăng nhập đã hết hạn hoặc không tồn tại",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
             description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         )
     })
     public ApiResponse<TokenDataResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest request) {
-        return ApiResponse.ok(identityService.refreshToken(request));
+        return ApiResponse.success(identityService.refreshToken(request));
     }
 
     @GetMapping("/ForceLogout")
@@ -118,12 +114,12 @@ public class IdentityController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Token không hợp lệ hoặc chưa đăng nhập",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
             description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
         )
     })
     public ApiResponse<Boolean> forceLogout(){
@@ -135,7 +131,7 @@ public class IdentityController {
         // Trích xuất principal là Account ID (dạng String UUID) từ authentication object
         UUID accountId = UUID.fromString((String) authentication.getPrincipal());
         
-        return ApiResponse.ok(accountLogoutService.checkForceLogout(accountId));
+        return ApiResponse.success(accountLogoutService.checkForceLogout(accountId));
     }
 
     @PostMapping("/Auth/Google")
@@ -144,10 +140,10 @@ public class IdentityController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Trả về URL redirect"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "App không tồn tại hoặc chưa cấu hình Google OAuth",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<GoogleAuthUrlResponse> getGoogleAuthUrl(@Valid @RequestBody GoogleAuthRequest request) {
-        return ApiResponse.ok(identityService.getGoogleAuthUrl(request));
+        return ApiResponse.success(identityService.getGoogleAuthUrl(request));
     }
 
     @PostMapping("/Login/Google/WithAccess")
@@ -156,9 +152,9 @@ public class IdentityController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Đăng nhập thành công, trả về cặp tokens"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Xác thực Google thất bại hoặc domain không được phép",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<TokenDataResponse> loginByGoogleWithAccess(@Valid @RequestBody GoogleLoginWithAccessRequest request) {
-        return ApiResponse.ok(identityService.loginByGoogleWithAccess(request));
+        return ApiResponse.success(identityService.loginByGoogleWithAccess(request));
     }
 }

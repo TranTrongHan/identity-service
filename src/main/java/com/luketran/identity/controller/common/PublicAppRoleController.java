@@ -1,6 +1,5 @@
 package com.luketran.identity.controller.common;
 
-import com.luketran.identity.dto.response.ApiResponse;
 import com.luketran.identity.dto.response.AppRoleDataResponse;
 import com.luketran.identity.service.AppRoleService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import response.ApiResponse;
 
 import java.util.List;
 
@@ -31,6 +31,6 @@ public class PublicAppRoleController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Thành công")
     })
     public ApiResponse<List<AppRoleDataResponse>> getAll() {
-        return ApiResponse.ok(appRoleService.findAll());
+        return ApiResponse.success(appRoleService.findAll());
     }
 }

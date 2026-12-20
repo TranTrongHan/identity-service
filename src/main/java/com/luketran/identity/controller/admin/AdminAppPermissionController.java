@@ -1,7 +1,6 @@
 package com.luketran.identity.controller.admin;
 
 import com.luketran.identity.dto.request.AppPermissionSetupRequest;
-import com.luketran.identity.dto.response.ApiResponse;
 import com.luketran.identity.dto.response.AppPermissionDataResponse;
 import com.luketran.identity.service.AppPermissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,6 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import response.ApiResponse;
 
 import java.util.List;
 import java.util.UUID;
@@ -37,11 +37,11 @@ public class AdminAppPermissionController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Setup thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy App",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<Void> setup(@Valid @RequestBody AppPermissionSetupRequest request) {
         appPermissionService.setup(request);
-        return ApiResponse.ok(null);
+        return ApiResponse.success(null);
     }
 
     @GetMapping("/All")
@@ -49,10 +49,10 @@ public class AdminAppPermissionController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy App",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<List<AppPermissionDataResponse>> getAll(@RequestParam String appCode) {
-        return ApiResponse.ok(appPermissionService.findAllActiveByAppCode(appCode));
+        return ApiResponse.success(appPermissionService.findAllActiveByAppCode(appCode));
     }
 
     @DeleteMapping("/{id}")
@@ -60,10 +60,10 @@ public class AdminAppPermissionController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Xóa thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy Permission",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<Void> softDelete(@PathVariable UUID id) {
         appPermissionService.softDelete(id);
-        return ApiResponse.ok(null);
+        return ApiResponse.success(null);
     }
 }

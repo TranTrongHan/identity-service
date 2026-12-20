@@ -1,12 +1,14 @@
 package com.luketran.identity.exception;
 
-public class AccessDeniedException extends RuntimeException {
+import error.BaseException;
+
+public class AccessDeniedException extends BaseException {
 
     public AccessDeniedException(String message) {
-        super(message);
+        super(IdentityErrorCode.ACCESS_DENIED.withMessage(message), 403);
     }
 
     public AccessDeniedException() {
-        super("Access denied");
+        super(IdentityErrorCode.ACCESS_DENIED, 403);
     }
 }

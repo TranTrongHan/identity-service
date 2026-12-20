@@ -18,6 +18,12 @@ spring:
     locations: classpath:db/migration
     clean-disabled: true
 
+# Keep Identity's exception handler until the response contract moves to meta/data.
+hantran:
+  web:
+    exception:
+      enabled: false
+
 identity:
   setup:
     enabled: ${IDENTITY_SETUP_ENABLED:false}

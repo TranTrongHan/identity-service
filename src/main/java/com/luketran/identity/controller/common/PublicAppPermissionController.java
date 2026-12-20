@@ -1,6 +1,5 @@
 package com.luketran.identity.controller.common;
 
-import com.luketran.identity.dto.response.ApiResponse;
 import com.luketran.identity.dto.response.AppPermissionDataResponse;
 import com.luketran.identity.service.AppPermissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import response.ApiResponse;
 
 import java.util.List;
 
@@ -34,9 +34,9 @@ public class PublicAppPermissionController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy App",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<List<AppPermissionDataResponse>> getAll(@RequestParam String appCode) {
-        return ApiResponse.ok(appPermissionService.findAllActiveByAppCode(appCode));
+        return ApiResponse.success(appPermissionService.findAllActiveByAppCode(appCode));
     }
 }

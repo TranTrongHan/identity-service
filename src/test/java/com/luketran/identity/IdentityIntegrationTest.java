@@ -3,7 +3,9 @@ package com.luketran.identity;
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import com.luketran.identity.config.IdentityAuditor;
+import com.luketran.identity.exception.GlobalExceptionHandler;
 import com.luketran.identity.helper.PasswordHelper;
+import com.luketran.identity.service.GoogleOAuthClient;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -14,24 +16,30 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
+import org.springframework.data.domain.AuditorAware;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpMethod.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.name=identity-it",
+        "hantran.web.exception.enabled=false",
         "server.address=127.0.0.1",
         "spring.datasource.url=jdbc:postgresql://127.0.0.1:${IDENTITY_IT_PORT}/identity_it?logServerErrorDetail=false",
         "spring.datasource.username=identity_it",
@@ -53,6 +61,7 @@ class IdentityIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate transactions;
     @Autowired IdentityAuditor auditor;
+    @MockitoBean GoogleOAuthClient googleOAuthClient;
     @LocalServerPort int port;
 
     private RestClient client;
@@ -60,6 +69,13 @@ class IdentityIntegrationTest {
     private UUID adminId;
     private String identityKey;
     private static final String SETUP_SECRET = "integration-only";
+
+    @Test
+    void usesOnlyIdentityAuditorAndLegacyExceptionHandler(@Autowired ApplicationContext context) {
+        assertThat(context.getBeansOfType(AuditorAware.class).values()).containsExactly(auditor);
+        assertThat(context.getBean("globalExceptionHandler")).isInstanceOf(GlobalExceptionHandler.class);
+        assertThat(context.getBeansOfType(org.hantran.boot.web.error.GlobalExceptionHandler.class)).isEmpty();
+    }
 
     @BeforeAll
     void initializeIdentity() throws Exception {
@@ -133,6 +149,16 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void changingAuditorWithinOneTransactionDoesNotLeakSystemToTheNext() {
+        transactions.executeWithoutResult(status -> {
+            auditor.system();
+            auditor.authenticated(adminId);
+            assertThat(auditor.getCurrentAuditor()).contains(adminId.toString());
+        });
+        transactions.executeWithoutResult(status -> assertThat(auditor.getCurrentAuditor()).isEmpty());
+    }
+
+    @Test
     void setupStaysLockedAfterSoftDelete() {
         jdbc.update("update account set deleted_at = now() where id = ?", adminId);
         try {
@@ -184,6 +210,28 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void rejectsCorrectPasswordDuringLockWithoutRevealingLockTime() {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itlocked", "reader");
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            assertError(login("itlocked", "wrong", 401), "AUTHENTICATION_FAILED");
+        }
+        assertThat(jdbc.queryForObject("""
+                select wrong_login_count = 3 and access_denied_until > now() from account where id = ?
+                """, Boolean.class, id)).isTrue();
+
+        DocumentContext denied = login("itlocked", "test-password", 401);
+        assertError(denied, "AUTHENTICATION_FAILED");
+        assertThat(denied.jsonString()).contains("Invalid credentials").doesNotContain("lockedUntil");
+
+        jdbc.update("update account set access_denied_until = now() - interval '1 minute' where id = ?", id);
+        login("itlocked", "test-password", 200);
+        assertThat(jdbc.queryForObject("""
+                select wrong_login_count = 0 and access_denied_until is null from account where id = ?
+                """, Boolean.class, id)).isTrue();
+    }
+
+    @Test
     void refreshExtendsSessionAndIssuesUsableAccessToken() {
         String session = login("itadmin", "test-password", 200).read("$.data.refreshToken");
         jdbc.update("update account_session set expired_at = now() + interval '2 minutes' where id = ?",
@@ -211,11 +259,11 @@ class IdentityIntegrationTest {
                 """.formatted(KEY), 200);
         UUID id = UUID.fromString(created.read("$.data"));
         assertThat(appNames(token, id)).containsExactly("Lab");
-        request(PUT, APPS + "/" + id, token, """
+        requestWithNullData(PUT, APPS + "/" + id, token, """
                 {"name":"Lab updated"}
-                """, 200);
+                """);
         assertThat(appNames(token, id)).containsExactly("Lab updated");
-        request(DELETE, APPS + "/" + id, token, null, 200);
+        requestWithNullData(DELETE, APPS + "/" + id, token, null);
         assertThat(appNames(token, id)).isEmpty();
         assertThat(jdbc.queryForObject("select deleted_at is not null and created_by = ? and updated_by = ? from app where id = ?",
                 Boolean.class, adminId.toString(), adminId.toString(), id))
@@ -242,18 +290,21 @@ class IdentityIntegrationTest {
                 {"accountId":"%s","appCode":"IDENTITY"}
                 """.formatted(id), 200).read("$.data");
         String path = "/Admin/AppAccess/IDENTITY/" + id;
+        requestWithNullData(PUT, "/Admin/AppAccess/" + accessId, token, """
+                {"scope":"reader"}
+                """);
         var access = request(GET, path, token, null, 200);
         assertThat(access.read("$.data.id", String.class)).isEqualTo(accessId);
         assertThat(access.jsonString()).doesNotContain("signingKey", "googleClientSecret", "password", KEY);
 
         String session = login("itmember", "test-password", 200).read("$.data.refreshToken");
         String logout = "/Admin/Account/" + id + "/ForceLogout";
-        request(PUT, logout, token, null, 200);
+        requestWithNullData(PUT, logout, token, null);
         assertThat(request(GET, logout, token, null, 200).read("$.data", Boolean.class)).isTrue();
         assertError(refresh(session, 401), "SESSION_INVALID");
-        request(DELETE, "/Admin/AppAccess/" + accessId, token, null, 200);
+        requestWithNullData(DELETE, "/Admin/AppAccess/" + accessId, token, null);
         request(GET, path, token, null, 404);
-        request(DELETE, "/Admin/Account/" + id, token, null, 200);
+        requestWithNullData(DELETE, "/Admin/Account/" + id, token, null);
         var active = request(GET, "/Admin/Account?name=itmember", token, null, 200);
         assertThat(active.read("$.data.total", Integer.class)).isZero();
         var inactive = request(GET, "/Admin/Account?name=itmember&status=INACTIVE", token, null, 200);
@@ -269,11 +320,21 @@ class IdentityIntegrationTest {
         String role = request(POST, "/Admin/AppRole", token, """
                 {"appId":"%s","code":"viewer","name":"Viewer"}
                 """.formatted(app), 200).read("$.data");
-        request(POST, "/Admin/AppPermission/Setup", token, """
+        requestWithNullData(PUT, "/Admin/AppRole/" + role, token, """
+                {"name":"Read only"}
+                """);
+        for (String endpoint : List.of("/Admin/AppRole/All", "/AppRole/All")) {
+            List<String> names = request(GET, endpoint, token, null, 200)
+                    .read("$.data[?(@.id == '" + role + "')].name");
+            assertThat(names).containsExactly("Read only");
+        }
+        requestWithNullData(POST, "/Admin/AppPermission/Setup", token, """
                 {"appCode":"RBAC","permissions":[{"code":"read","name":"Read","includePermissionCodes":[]}]}
-                """, 200);
+                """);
         String permission = request(GET, "/Admin/AppPermission/All?appCode=RBAC", token, null, 200)
                 .read("$.data[0].id");
+        assertThat(request(GET, "/AppPermission/All?appCode=RBAC", token, null, 200)
+                .read("$.data[0].id", String.class)).isEqualTo(permission);
         request(POST, "/Admin/AppPermission/Setup", token, """
                 {"appCode":"RBAC","permissions":[{"id":"%s","code":"edit","name":"Edit"}]}
                 """.formatted(UUID.randomUUID()), 404);
@@ -283,10 +344,12 @@ class IdentityIntegrationTest {
         String body = """
                 {"permissionIds":["%s"]}
                 """.formatted(permission);
-        request(PUT, path, token, body, 200);
-        request(PUT, path, token, body, 200);
+        requestWithNullData(PUT, path, token, body);
+        requestWithNullData(PUT, path, token, body);
         assertThat(jdbc.queryForList("select permission_id from app_role_permission where role_id = ?",
                 UUID.class, UUID.fromString(role))).containsExactly(UUID.fromString(permission));
+        requestWithNullData(DELETE, "/Admin/AppRole/" + role, token, null);
+        requestWithNullData(DELETE, "/Admin/AppPermission/" + permission, token, null);
     }
 
     @Test
@@ -300,9 +363,9 @@ class IdentityIntegrationTest {
         request(PUT, path, null, "{}", 401);
         String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
         request(POST, path, admin, "{}", 403);
-        request(PUT, "/Admin/Account/" + id + "/Password", admin, """
+        requestWithNullData(PUT, "/Admin/Account/" + id + "/Password", admin, """
                 {"newPassword":"changed-password"}
-                """, 200);
+                """);
         assertThat(jdbc.queryForObject("select updated_by from account where id = ?", String.class, id))
                 .isEqualTo(adminId.toString());
         login("itreset", "changed-password", 200);
@@ -322,6 +385,32 @@ class IdentityIntegrationTest {
                 """.formatted(session), 200);
         assertThat(jdbc.queryForObject("select updated_by from account_session where account_id = ?", String.class, id))
                 .isEqualTo(id.toString());
+    }
+
+    @Test
+    void forceLogoutReturnsFalseForAnActiveAccount() {
+        String token = login("itreader", "test-password", 200).read("$.data.accessToken");
+        DocumentContext response = request(GET, "/Identity/ForceLogout", token, null, 200);
+        assertThat(response.read("$.data", Boolean.class)).isFalse();
+    }
+
+    @Test
+    void googleLoginReturnsTokensForTheNewAccount() {
+        jdbc.update("update app set google_client_id = 'test-client', google_client_secret = 'test-secret' where id = ?", appId);
+        when(googleOAuthClient.exchangeCodeForUserInfo(
+                "test-client", "test-secret", "test-code", "https://example.test/callback"))
+                .thenReturn(new GoogleOAuthClient.GoogleUserInfo("google@example.test", "Google User", null));
+
+        DocumentContext tokens = request(POST, "/Identity/Login/Google/WithAccess", null, """
+                {"appCode":"IDENTITY","code":"test-code","redirectUri":"https://example.test/callback"}
+                """, 200);
+        String token = tokens.read("$.data.accessToken");
+        UUID session = UUID.fromString(tokens.read("$.data.refreshToken"));
+        UUID owner = jdbc.queryForObject("select account_id from account_session where id = ? and app_id = ?",
+                UUID.class, session, appId);
+        Claims claims = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(identityKey.getBytes(StandardCharsets.UTF_8)))
+                .build().parseSignedClaims(token).getPayload();
+        assertThat(claims.get("id")).isEqualTo(owner.toString());
     }
 
     @Test
@@ -370,6 +459,11 @@ class IdentityIntegrationTest {
                 """.formatted(session), status);
     }
 
+    private void requestWithNullData(HttpMethod method, String path, String token, String body) {
+        Map<String, Object> envelope = request(method, path, token, body, 200).json();
+        assertThat(envelope).as("%s %s", method, path).containsEntry("data", null);
+    }
+
     private DocumentContext request(HttpMethod method, String path, String token, String body, int status) {
         var request = client.method(method).uri(path);
         if (token != null) request.headers(headers -> headers.setBearerAuth(token));
@@ -378,7 +472,19 @@ class IdentityIntegrationTest {
         assertThat(response.getStatusCode().value()).as("%s %s", method, path).isEqualTo(status);
         assertThat(response.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_JSON)).isTrue();
         DocumentContext json = JsonPath.parse(response.getBody());
-        assertThat(json.read("$.success", Boolean.class)).isEqualTo(status == 200);
+        Map<String, Object> envelope = json.json();
+        if (status == 200) {
+            assertThat(envelope).containsOnlyKeys("meta", "data");
+            Map<String, Object> meta = json.read("$.meta");
+            assertThat(meta).containsEntry("success", true)
+                    .containsEntry("code", "SUCCESS")
+                    .doesNotContainKeys("status", "traceId");
+            assertThat(json.read("$.meta.message", String.class)).isNotBlank();
+            assertThat(json.read("$.meta.timestamp", String.class)).isNotBlank();
+        } else {
+            // Errors still use Identity's original response format.
+            assertThat(envelope).doesNotContainKey("meta").containsEntry("success", false);
+        }
         return json;
     }
 

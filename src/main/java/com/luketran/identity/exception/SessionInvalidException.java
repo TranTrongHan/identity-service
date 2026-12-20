@@ -1,12 +1,14 @@
 package com.luketran.identity.exception;
 
-public class SessionInvalidException extends RuntimeException {
+import error.BaseException;
+
+public class SessionInvalidException extends BaseException {
 
     public SessionInvalidException() {
-        super("Session is invalid or has expired");
+        super(IdentityErrorCode.SESSION_INVALID, 401);
     }
 
     public SessionInvalidException(String message) {
-        super(message);
+        super(IdentityErrorCode.SESSION_INVALID.withMessage(message), 401);
     }
 }

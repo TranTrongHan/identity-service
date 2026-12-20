@@ -1,8 +1,10 @@
 package com.luketran.identity.exception;
 
-public class AuthenticationException extends RuntimeException {
+import error.BaseException;
+
+public class AuthenticationException extends BaseException {
 
     public AuthenticationException(String message) {
-        super(message);
+        super(IdentityErrorCode.AUTHENTICATION_FAILED.withMessage(message), 401);
     }
 }

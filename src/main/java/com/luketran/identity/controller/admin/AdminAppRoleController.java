@@ -3,7 +3,6 @@ package com.luketran.identity.controller.admin;
 import com.luketran.identity.dto.request.AppRoleCreateRequest;
 import com.luketran.identity.dto.request.AppRolePermissionSetRequest;
 import com.luketran.identity.dto.request.AppRoleUpdateRequest;
-import com.luketran.identity.dto.response.ApiResponse;
 import com.luketran.identity.dto.response.AppRoleDataResponse;
 import com.luketran.identity.service.AppRoleService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -16,6 +15,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import response.ApiResponse;
 
 import java.util.List;
 import java.util.UUID;
@@ -35,16 +35,16 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Tạo thành công, trả về UUID"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Dữ liệu không hợp lệ",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<UUID> create(@Valid @RequestBody AppRoleCreateRequest request) {
-        return ApiResponse.ok(appRoleService.create(request));
+        return ApiResponse.success(appRoleService.create(request));
     }
 
     @GetMapping("/All")
     @Operation(summary = "Lấy tất cả Roles", description = "Trả về danh sách tất cả roles chưa bị xóa.")
     public ApiResponse<List<AppRoleDataResponse>> getAll() {
-        return ApiResponse.ok(appRoleService.findAll());
+        return ApiResponse.success(appRoleService.findAll());
     }
 
     @PutMapping("/{id}")
@@ -52,11 +52,11 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Cập nhật thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy Role",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<Void> update(@PathVariable UUID id, @Valid @RequestBody AppRoleUpdateRequest request) {
         appRoleService.update(id, request);
-        return ApiResponse.ok(null);
+        return ApiResponse.success(null);
     }
 
     @PutMapping("/{id}/Permission")
@@ -64,11 +64,11 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Gán permissions thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy Role",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<Void> setPermissions(@PathVariable UUID id, @Valid @RequestBody AppRolePermissionSetRequest request) {
         appRoleService.setPermissions(id, request);
-        return ApiResponse.ok(null);
+        return ApiResponse.success(null);
     }
 
     @DeleteMapping("/{id}")
@@ -76,10 +76,10 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Xóa thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy Role",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
     })
     public ApiResponse<Void> softDelete(@PathVariable UUID id) {
         appRoleService.softDelete(id);
-        return ApiResponse.ok(null);
+        return ApiResponse.success(null);
     }
 }

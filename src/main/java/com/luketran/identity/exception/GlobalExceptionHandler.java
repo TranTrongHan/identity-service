@@ -3,7 +3,6 @@ package com.luketran.identity.exception;
 import com.luketran.identity.dto.response.ApiResponse;
 import com.luketran.identity.exception.AccessDeniedException;
 import com.luketran.identity.exception.AuthenticationException;
-import com.luketran.identity.exception.BruteForceException;
 import com.luketran.identity.exception.ResourceNotFoundException;
 import com.luketran.identity.exception.SessionInvalidException;
 import org.springframework.http.HttpStatus;
@@ -44,16 +43,6 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error("ACCESS_DENIED", ex.getMessage()));
-    }
-
-    @ExceptionHandler(BruteForceException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBruteForce(BruteForceException ex) {
-        Map<String, Object> details = new HashMap<>();
-        details.put("lockedUntil", ex.getLockedUntil() != null ? ex.getLockedUntil().toString() : "");
-
-        return ResponseEntity
-                .status(HttpStatus.TOO_MANY_REQUESTS)
-                .body(ApiResponse.error("BRUTE_FORCE_LOCKED", ex.getMessage(), details));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

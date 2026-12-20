@@ -1,6 +1,15 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Hoàn thành bước 4 trên nhánh `codex/simplify-identity-service`. Bước tiếp theo là Hantran Core và Web.
+**Trạng thái** — Hoàn thành bước 5.4.1 trên nhánh `codex/simplify-identity-service`. Bước tiếp theo là chuyển xử lý lỗi MVC sang Hantran.
+
+## Tiến độ bước 5
+
+- [x] 5.2 — Khai báo trực tiếp Core, Data và Web với cùng `hantran.version`. Cài bản Web có `ApiResponseJacksonAutoConfiguration` độc lập để Jackson vẫn áp dụng quy tắc của Hantran khi tắt handler.
+- [x] 5.3 — Tám controller dùng `ApiResponse.success`. Test HTTP kiểm tra `meta/data`, kể cả 12 trường hợp `data: null`. Setup vẫn trả 204. Auditor chỉ gắn ngữ cảnh một lần mỗi giao dịch, kể cả khi Google login chuyển từ SYSTEM sang UUID người dùng.
+- [x] 5.4.1 — `AuthenticationException`, `AccessDeniedException`, `ResourceNotFoundException` và `SessionInvalidException` kế thừa `BaseException`. `IdentityErrorCode` giữ mã lỗi và hỗ trợ thông báo riêng. Khi tài khoản bị khóa, login trả 401 `AUTHENTICATION_FAILED` thay cho 429 `BRUTE_FORCE_LOCKED`. Đã bỏ `lockedUntil` khỏi response. Bộ đếm và thời hạn khóa vẫn được lưu.
+- [ ] 5.4.2 — Chọn cách chuyển tiếp lỗi từ `@PreAuthorize` để Spring Security trả 403 cho người dùng thiếu quyền. Bật handler chung trong ứng dụng và test, chuyển lỗi nghiệp vụ, validation và kiểm tra các ca 400, 401, 403, 404, 500. Hiện `hantran.web.exception.enabled=false`, lỗi vẫn theo hợp đồng cũ. Tích hợp Hantran Security ở bước 6.
+
+Chạy `./verify-identity.ps1` trên PostgreSQL tạm đạt 35/35 test, gồm 20 test tích hợp và 7 ca kiểm tra exception. Flyway áp dụng V1–V6. Test đăng nhập Google dùng client giả lập.
 
 **Kết quả bước 4** — Đã cài `org.hantran:hantran-boot-data:1.0-SNAPSHOT` từ dự án Hantran. Cả 11 entity khóa UUID kế thừa `BaseEntity`. Đã bỏ `BaseJpaEntity` nội bộ. Setting giữ khóa chuỗi. Thời gian dùng `Instant` và `timestamptz`. Bảng account có `token_version` mặc định 0. Cờ account_logout vẫn hoạt động đến bước 7.
 
@@ -166,7 +175,7 @@ Mỗi giai đoạn có một commit riêng sau khi kiểm chứng. Chạy `.\ver
 
 ## 7. Checklist nghiệm thu
 
-- [ ] Chạy `.\verify-identity.ps1` và đối chiếu báo cáo Surefire. Giữ độ bao phủ 13 test gốc, bổ sung test mới và sửa kỳ vọng cho các hành vi đã thay đổi.
+- [x] Chạy `.\verify-identity.ps1` và đối chiếu báo cáo Surefire. Giữ độ bao phủ 13 test gốc, bổ sung test mới và sửa kỳ vọng cho các hành vi đã thay đổi.
 - [x] Khởi động JAR trên database mới trống, chạy lại lần hai không sinh dữ liệu trùng. Xác nhận database cũ và lịch sử Flyway cũ nguyên trạng.
 - [x] Kiểm tra người tạo, người cập nhật, `BOOTSTRAP`, `SYSTEM`, login và refresh sau khi flush. Thao tác kế tiếp không nhận nhầm auditor của giao dịch trước.
 - [x] Setup từ chối khi tắt, thiếu mã, sai mã hoặc hết hạn. Hai request đồng thời chỉ một thành công. Lỗi khi cấp quyền phải rollback cả App và Account. Kiểm tra tự khóa sau restart và sau khi xóa admin.

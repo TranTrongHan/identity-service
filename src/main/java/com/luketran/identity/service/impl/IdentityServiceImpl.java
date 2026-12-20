@@ -9,7 +9,6 @@ import com.luketran.identity.entity.*;
 import com.luketran.identity.enums.AuthFieldType;
 import com.luketran.identity.enums.SettingCode;
 import com.luketran.identity.exception.AuthenticationException;
-import com.luketran.identity.exception.BruteForceException;
 import com.luketran.identity.exception.ResourceNotFoundException;
 import com.luketran.identity.exception.SessionInvalidException;
 import com.luketran.identity.helper.PasswordHelper;
@@ -52,7 +51,7 @@ public class IdentityServiceImpl implements IdentityService {
 
     @Override
     // Persist the failure counter even when login returns an authentication error.
-    @Transactional(noRollbackFor = {AuthenticationException.class, BruteForceException.class})
+    @Transactional(noRollbackFor = AuthenticationException.class)
     public TokenDataResponse loginByPassword(LoginPasswordRequest request) {
         if (request.getAppCode() == null || request.getAppCode().isBlank()) {
             throw new AuthenticationException("AppCode required");
@@ -72,13 +71,14 @@ public class IdentityServiceImpl implements IdentityService {
 
         // 4. Check brute force lock
         if (account.getAccessDeniedUntil() != null && account.getAccessDeniedUntil().isAfter(Instant.now())) {
-            throw new BruteForceException(account.getAccessDeniedUntil());
+            throw new AuthenticationException("Invalid credentials");
         }
 
         // 5. Verify password
         if (!PasswordHelper.verifyPassword(request.getPassword(), account.getSecretKey(), account.getPassword())) {
             auditor.system();
             onWrongLogin(account);
+            throw new AuthenticationException("Invalid credentials");
         }
         auditor.authenticated(account.getId());
         String accessToken = generateAccessToken(account, app);
@@ -372,12 +372,6 @@ public class IdentityServiceImpl implements IdentityService {
 
         account.setWrongLoginCount(wrongCount);
         account.setAccessDeniedUntil(accessDeniedUntil);
-
-        if (accessDeniedUntil != null) {
-            throw new BruteForceException(accessDeniedUntil);
-        } else {
-            throw new AuthenticationException("Invalid credentials");
-        }
     }
 
     private void onSuccessLogin(Account account) {
