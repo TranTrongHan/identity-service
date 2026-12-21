@@ -224,7 +224,7 @@ Use a **new** PostgreSQL database named `identity_v2` on localhost port 5432. Le
 Install the sibling starter once, then start Identity from the repository root.
 
 ```powershell
-mvn -f ../hantran-boot-starter/pom.xml -pl hantran-boot-data -am install
+mvn -f ../hantran-boot-starter/pom.xml -pl "hantran-boot-data,hantran-boot-starter-web,hantran-boot-security" -am install
 mvn spring-boot:run
 ```
 

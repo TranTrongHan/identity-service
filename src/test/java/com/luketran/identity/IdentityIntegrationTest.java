@@ -4,10 +4,16 @@ import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import com.luketran.identity.config.IdentityAuditor;
 import com.luketran.identity.helper.PasswordHelper;
+import com.luketran.identity.helper.RandomHelper;
+import com.luketran.identity.security.JwtAuthenticationFilter;
 import com.luketran.identity.service.GoogleOAuthClient;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.hantran.boot.security.currentuser.CurrentUserProvider;
+import org.hantran.boot.security.currentuser.JwtCurrentUserProvider;
+import org.hantran.boot.security.handler.HantranAccessDeniedHandler;
+import org.hantran.boot.security.handler.HantranAuthenticationEntryPoint;
 import org.hantran.boot.web.error.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,10 +27,19 @@ import org.springframework.data.domain.AuditorAware;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +88,26 @@ class IdentityIntegrationTest {
     void usesIdentityAuditorAndHantranExceptionHandler(@Autowired ApplicationContext context) {
         assertThat(context.getBeansOfType(AuditorAware.class).values()).containsExactly(auditor);
         assertThat(context.getBeansOfType(GlobalExceptionHandler.class)).hasSize(1);
+    }
+
+    @Test
+    void registersHantranSecurityDefaultsAlongsideIdentityChain(@Autowired ApplicationContext context) {
+        assertThat(context.getBeansOfType(AuthenticationEntryPoint.class).values())
+                .singleElement().isInstanceOf(HantranAuthenticationEntryPoint.class);
+        assertThat(context.getBeansOfType(AccessDeniedHandler.class).values())
+                .singleElement().isInstanceOf(HantranAccessDeniedHandler.class);
+        assertThat(context.getBeansOfType(CurrentUserProvider.class).values())
+                .singleElement().isInstanceOf(JwtCurrentUserProvider.class);
+        assertThat(context.getBeansOfType(JwtAuthenticationConverter.class)).hasSize(1);
+    }
+
+    @Test
+    void keepsOnlyIdentityChainWithItsExistingJwtFilter(@Autowired ApplicationContext context) {
+        var chains = context.getBeansOfType(SecurityFilterChain.class);
+        assertThat(chains).containsOnlyKeys("securityFilterChain");
+        assertThat(chains.get("securityFilterChain").getFilters())
+                .containsOnlyOnce(context.getBean(JwtAuthenticationFilter.class))
+                .noneMatch(BearerTokenAuthenticationFilter.class::isInstance);
     }
 
     @BeforeAll
@@ -189,6 +224,35 @@ class IdentityIntegrationTest {
                 insert into app_access (id, account_id, app_id, scope, created_at, updated_at)
                 values (?, ?, ?, ?, now(), now())
                 """, UUID.randomUUID(), id, appId, scope);
+    }
+
+    @Test
+    void nimbusVerifiesHs512LoginTokensForBothApps() {
+        String adminToken = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        assertHs512LoginToken(adminToken, identityKey, "IDENTITY");
+
+        String sampleKey = RandomHelper.generateSecretKey(128);
+        DocumentContext app = request(POST, APPS, adminToken, """
+                {"code":"HANTRAN_SAMPLE","name":"Sample","signingKey":"%s"}
+                """.formatted(sampleKey), 200);
+        UUID sampleId = UUID.fromString(app.read("$.data"));
+        jdbc.update("""
+                insert into app_access (id, account_id, app_id, scope, created_at, updated_at)
+                values (?, ?, ?, 'greeting.read', now(), now())
+                """, UUID.randomUUID(), adminId, sampleId);
+        String sampleToken = request(POST, "/Identity/Login/Password", null, """
+                {"username":"itadmin","password":"test-password","appCode":"HANTRAN_SAMPLE"}
+                """, 200).read("$.data.accessToken");
+        assertHs512LoginToken(sampleToken, sampleKey, "HANTRAN_SAMPLE");
+    }
+
+    private void assertHs512LoginToken(String token, String signingKey, String issuer) {
+        var key = new SecretKeySpec(signingKey.getBytes(StandardCharsets.UTF_8), "HmacSHA512");
+        var decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS512).build();
+        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
+        var jwt = decoder.decode(token);
+        assertThat(jwt.getHeaders().get("alg")).isEqualTo("HS512");
+        assertThat(jwt.getClaimAsString("id")).isEqualTo(adminId.toString());
     }
 
     @Test

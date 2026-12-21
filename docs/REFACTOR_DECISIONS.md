@@ -1,6 +1,15 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Hoàn thành bước 5.4.2 trên nhánh `codex/simplify-identity-service`. Bước tiếp theo là tích hợp Hantran Security (bước 6).
+**Trạng thái** — Hoàn thành lab 6.3.2.1 trên nhánh `codex/simplify-identity-service`. Xem [mục lục ôn phỏng vấn](../src/main/java/com/luketran/identity/INTERVIEW.md).
+
+## Tiến độ bước 6
+
+- [x] 6.1.3 — Starter cung cấp HantranSecurityConfigurer cho JWT với decoder cố định.
+- [x] 6.2.2 — Thêm Hantran Security cùng `hantran.version`. Giữ dependency Spring Security trực tiếp. Test xác nhận các bean Hantran và một chain duy nhất của Identity. Filter cũ cùng lambda 401/403 vẫn hoạt động.
+- [x] 6.3.1 — Chọn ba chain ở mức thiết kế. Public bỏ qua Bearer. Admin yêu cầu issuer IDENTITY và quyền admin. Chain cuối dùng resolver theo app được phép cho GET ForceLogout và áp dụng Default Deny.
+- [x] 6.3.2.1 — Test JJWT 0.12.6 và Nimbus kiểm tra 31, 32, 47, 48, 63, 64 và 128 byte, sai thuật toán, sai khóa và sai issuer. Login qua HTTP của IDENTITY và HANTRAN_SAMPLE trên DB tạm cho HS512. `./verify-identity.ps1` đạt 51/51, gồm 26 integration test. V1–V6 đã áp dụng trên PostgreSQL tạm.
+- Kiểm tra chỉ đọc trong lab thấy hai app trong DB cũ `identity` có khóa dài 128 byte UTF-8. DB đích `identity_v2` chưa tồn tại trên instance được kiểm tra lần này. Kết quả login dùng khóa thử nghiệm trên DB tạm. Không tự chạy baseline mới lên DB cũ.
+- [ ] 6.3.2.2 — Chuẩn hóa điều kiện khóa tối thiểu 64 byte UTF-8, ký HS512 tường minh và cập nhật test trước khi triển khai AppJwtDecoderFactory. Production hiện vẫn dùng `.signWith(key)`.
 
 ## Tiến độ bước 5
 
