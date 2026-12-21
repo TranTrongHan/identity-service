@@ -120,6 +120,26 @@ app_role                   app_permission             app_role_permission
 
 ---
 
+## HTTP responses
+
+Hantran Web wraps MVC responses in `meta` and `data`. Successful Setup returns an empty 204.
+For example, sending only a password to `POST /Identity/Login/Password` returns HTTP 400.
+
+```json
+{
+  "meta": {
+    "success": false,
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "timestamp": "2026-12-21T02:00:00Z",
+    "status": 400
+  },
+  "data": [{"field": "username", "message": "Username required"}]
+}
+```
+
+Business errors carry a code in `meta.code` and `data: null`. For example, invalid credentials return 401 `AUTHENTICATION_FAILED`. Security filter responses still use `success` and `error` for missing credentials (401) and insufficient permissions (403) until step 6.
+
 ## API Endpoints (Implemented)
 
 ### Public (no auth required)

@@ -3,6 +3,8 @@ package com.luketran.identity.exception;
 import error.ErrorCode;
 
 public enum IdentityErrorCode implements ErrorCode {
+    AUTH_FIELD_EXISTS("Authentication field already exists"),
+    PASSWORD_TOO_LONG("Password exceeds 57 UTF-8 bytes"),
     AUTHENTICATION_FAILED("Invalid credentials"),
     ACCESS_DENIED("Access denied"),
     RESOURCE_NOT_FOUND("Resource not found"),

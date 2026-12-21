@@ -3,12 +3,12 @@ package com.luketran.identity;
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import com.luketran.identity.config.IdentityAuditor;
-import com.luketran.identity.exception.GlobalExceptionHandler;
 import com.luketran.identity.helper.PasswordHelper;
 import com.luketran.identity.service.GoogleOAuthClient;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.hantran.boot.web.error.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -39,7 +39,6 @@ import static org.springframework.http.HttpMethod.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.name=identity-it",
-        "hantran.web.exception.enabled=false",
         "server.address=127.0.0.1",
         "spring.datasource.url=jdbc:postgresql://127.0.0.1:${IDENTITY_IT_PORT}/identity_it?logServerErrorDetail=false",
         "spring.datasource.username=identity_it",
@@ -71,10 +70,9 @@ class IdentityIntegrationTest {
     private static final String SETUP_SECRET = "integration-only";
 
     @Test
-    void usesOnlyIdentityAuditorAndLegacyExceptionHandler(@Autowired ApplicationContext context) {
+    void usesIdentityAuditorAndHantranExceptionHandler(@Autowired ApplicationContext context) {
         assertThat(context.getBeansOfType(AuditorAware.class).values()).containsExactly(auditor);
-        assertThat(context.getBean("globalExceptionHandler")).isInstanceOf(GlobalExceptionHandler.class);
-        assertThat(context.getBeansOfType(org.hantran.boot.web.error.GlobalExceptionHandler.class)).isEmpty();
+        assertThat(context.getBeansOfType(GlobalExceptionHandler.class)).hasSize(1);
     }
 
     @BeforeAll
@@ -85,6 +83,8 @@ class IdentityIntegrationTest {
                 }).build();
         String docs = client.get().uri("/v3/api-docs").retrieve().body(String.class);
         assertThat(docs).contains("/Identity/Login/Password").doesNotContain("/Setup/Initialize", "/Identity/ResetPassword");
+        Map<String, Object> properties = JsonPath.read(docs, "$.components.schemas.ApiResponse.properties");
+        assertThat(properties).containsOnlyKeys("meta", "data");
         assertThat(setup(null)).isEqualTo(403);
         assertThat(setup("incorrect")).isEqualTo(403);
 
@@ -127,8 +127,15 @@ class IdentityIntegrationTest {
         var response = request.body("""
                 {"username":"itadmin","password":"test-password","email":"admin@example.test"}
                 """).retrieve().toEntity(String.class);
-        if (response.getBody() != null) {
-            assertThat(response.getBody()).doesNotContain(SETUP_SECRET, "test-password", "signingKey");
+        if (response.getStatusCode().value() == 204) {
+            assertThat(response.getBody()).isNullOrEmpty();
+        } else {
+            assertThat(response.getBody()).doesNotContain(SETUP_SECRET, "test-password", "signingKey",
+                    "simulate_failure", "insert into", "SQLException");
+            int status = response.getStatusCode().value();
+            var error = JsonPath.parse(response.getBody());
+            assertMvcError(error, status);
+            assertError(error, status == 403 ? "ACCESS_DENIED" : "INTERNAL_ERROR");
         }
         return response.getStatusCode().value();
     }
@@ -303,7 +310,7 @@ class IdentityIntegrationTest {
         assertThat(request(GET, logout, token, null, 200).read("$.data", Boolean.class)).isTrue();
         assertError(refresh(session, 401), "SESSION_INVALID");
         requestWithNullData(DELETE, "/Admin/AppAccess/" + accessId, token, null);
-        request(GET, path, token, null, 404);
+        assertError(request(GET, path, token, null, 404), "RESOURCE_NOT_FOUND");
         requestWithNullData(DELETE, "/Admin/Account/" + id, token, null);
         var active = request(GET, "/Admin/Account?name=itmember", token, null, 200);
         assertThat(active.read("$.data.total", Integer.class)).isZero();
@@ -357,12 +364,12 @@ class IdentityIntegrationTest {
         UUID id = UUID.randomUUID();
         createUser(id, "itreset", "reader");
         String path = "/Identity/ResetPassword";
-        request(POST, path, null, """
+        securityError(POST, path, null, """
                 {"appCode":"IDENTITY","email":"admin@example.test"}
                 """, 401);
-        request(PUT, path, null, "{}", 401);
+        securityError(PUT, path, null, "{}", 401);
         String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
-        request(POST, path, admin, "{}", 403);
+        securityError(POST, path, admin, "{}", 403);
         requestWithNullData(PUT, "/Admin/Account/" + id + "/Password", admin, """
                 {"newPassword":"changed-password"}
                 """);
@@ -430,15 +437,42 @@ class IdentityIntegrationTest {
 
     @Test
     void adminRequiresAuthentication() {
-        assertError(request(GET, APPS + "/All", null, null, 401), "UNAUTHORIZED");
+        securityError(GET, APPS + "/All", null, null, 401);
     }
 
     @Test
     void adminRequiresAdminAuthority() {
         String token = login("itreader", "test-password", 200).read("$.data.accessToken");
-        DocumentContext response = request(GET, APPS + "/All", token, null, 403);
-        assertError(response, "FORBIDDEN");
+        DocumentContext response = securityError(GET, APPS + "/All", token, null, 403);
         assertThat(response.read("$.error.message", String.class)).isEqualTo("Access denied");
+    }
+
+    @Test
+    void invalidCredentialsPayloadReturnsFieldErrorsWithoutValues() {
+        var error = request(POST, "/Identity/Login/Password", null, """
+                {"password":"private-input"}
+                """, 400);
+        assertError(error, "VALIDATION_ERROR");
+        assertThat(error.read("$.data[0].field", String.class)).isEqualTo("username");
+        assertThat(error.read("$.data[0].message", String.class)).isEqualTo("Username required");
+        assertThat(error.jsonString()).doesNotContain("private-input");
+    }
+
+    @Test
+    void malformedJsonReturnsSafeBadRequest() {
+        var error = request(POST, "/Identity/Login/Password", null, "{", 400);
+        assertError(error, "INVALID_REQUEST_BODY");
+        assertThat(error.jsonString()).doesNotContain("Exception", "stackTrace");
+    }
+
+    @Test
+    void duplicateUsernameReturnsBusinessError() {
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        var error = request(POST, "/Admin/Account", admin, """
+                {"name":"duplicate","userName":"itadmin","password":"test-password"}
+                """, 400);
+        assertError(error, "AUTH_FIELD_EXISTS");
+        assertThat(error.jsonString()).doesNotContain("itadmin", "test-password");
     }
 
     private List<String> appNames(String token, UUID id) {
@@ -464,14 +498,27 @@ class IdentityIntegrationTest {
         assertThat(envelope).as("%s %s", method, path).containsEntry("data", null);
     }
 
-    private DocumentContext request(HttpMethod method, String path, String token, String body, int status) {
+    private DocumentContext exchange(HttpMethod method, String path, String token, String body, int status) {
         var request = client.method(method).uri(path);
         if (token != null) request.headers(headers -> headers.setBearerAuth(token));
         if (body != null) request.contentType(MediaType.APPLICATION_JSON).body(body);
         var response = request.retrieve().toEntity(String.class);
         assertThat(response.getStatusCode().value()).as("%s %s", method, path).isEqualTo(status);
         assertThat(response.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_JSON)).isTrue();
-        DocumentContext json = JsonPath.parse(response.getBody());
+        return JsonPath.parse(response.getBody());
+    }
+
+    // Spring Security still writes its own response until step 6.
+    private DocumentContext securityError(HttpMethod method, String path, String token, String body, int status) {
+        DocumentContext json = exchange(method, path, token, body, status);
+        Map<String, Object> envelope = json.json();
+        assertThat(envelope).doesNotContainKey("meta").containsEntry("success", false);
+        assertThat(json.read("$.error.code", String.class)).isEqualTo(status == 401 ? "UNAUTHORIZED" : "FORBIDDEN");
+        return json;
+    }
+
+    private DocumentContext request(HttpMethod method, String path, String token, String body, int status) {
+        DocumentContext json = exchange(method, path, token, body, status);
         Map<String, Object> envelope = json.json();
         if (status == 200) {
             assertThat(envelope).containsOnlyKeys("meta", "data");
@@ -482,8 +529,7 @@ class IdentityIntegrationTest {
             assertThat(json.read("$.meta.message", String.class)).isNotBlank();
             assertThat(json.read("$.meta.timestamp", String.class)).isNotBlank();
         } else {
-            // Errors still use Identity's original response format.
-            assertThat(envelope).doesNotContainKey("meta").containsEntry("success", false);
+            assertMvcError(json, status);
         }
         return json;
     }
@@ -497,8 +543,19 @@ class IdentityIntegrationTest {
         assertThat(claims.getExpiration()).isNotNull();
     }
 
+    private void assertMvcError(DocumentContext response, int status) {
+        Map<String, Object> envelope = response.json();
+        assertThat(envelope).containsOnlyKeys("meta", "data");
+        Map<String, Object> meta = response.read("$.meta");
+        assertThat(meta).containsEntry("success", false).containsEntry("status", status);
+        assertThat(response.read("$.meta.timestamp", String.class)).isNotBlank();
+        assertThat(response.read("$.meta.message", String.class)).isNotBlank();
+        if (!"VALIDATION_ERROR".equals(meta.get("code"))) {
+            assertThat(envelope).containsEntry("data", null);
+        }
+    }
+
     private void assertError(DocumentContext response, String code) {
-        assertThat(response.read("$.error.code", String.class)).isEqualTo(code);
-        assertThat(response.read("$.error.message", String.class)).isNotBlank();
+        assertThat(response.read("$.meta.code", String.class)).isEqualTo(code);
     }
 }

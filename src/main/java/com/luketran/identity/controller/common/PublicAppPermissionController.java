@@ -34,7 +34,7 @@ public class PublicAppPermissionController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy App",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<List<AppPermissionDataResponse>> getAll(@RequestParam String appCode) {
         return ApiResponse.success(appPermissionService.findAllActiveByAppCode(appCode));

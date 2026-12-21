@@ -7,7 +7,9 @@ import com.luketran.identity.dto.request.AppAccessCreateRequest;
 import com.luketran.identity.dto.request.AppCreateRequest;
 import com.luketran.identity.dto.request.InitializeRequest;
 import com.luketran.identity.exception.AccessDeniedException;
+import com.luketran.identity.exception.IdentityErrorCode;
 import com.luketran.identity.helper.RandomHelper;
+import error.BaseException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -30,7 +32,7 @@ public class SetupService {
         properties.check(secret);
         // BCrypt accepts 72 bytes, including the 15 ASCII bytes appended by AccountService.
         if (input.getPassword().getBytes(StandardCharsets.UTF_8).length > 57) {
-            throw new IllegalArgumentException("Password exceeds 57 UTF-8 bytes");
+            throw new BaseException(IdentityErrorCode.PASSWORD_TOO_LONG, 400);
         }
         Boolean available = jdbc.queryForObject(
                 "select initialized_at is null from setup_state where singleton for update", Boolean.class);

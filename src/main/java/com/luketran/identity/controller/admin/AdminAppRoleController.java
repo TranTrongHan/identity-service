@@ -35,7 +35,7 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Tạo thành công, trả về UUID"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Dữ liệu không hợp lệ",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<UUID> create(@Valid @RequestBody AppRoleCreateRequest request) {
         return ApiResponse.success(appRoleService.create(request));
@@ -52,7 +52,7 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Cập nhật thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy Role",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<Void> update(@PathVariable UUID id, @Valid @RequestBody AppRoleUpdateRequest request) {
         appRoleService.update(id, request);
@@ -64,7 +64,7 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Gán permissions thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy Role",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<Void> setPermissions(@PathVariable UUID id, @Valid @RequestBody AppRolePermissionSetRequest request) {
         appRoleService.setPermissions(id, request);
@@ -76,7 +76,7 @@ public class AdminAppRoleController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Xóa thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy Role",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<Void> softDelete(@PathVariable UUID id) {
         appRoleService.softDelete(id);

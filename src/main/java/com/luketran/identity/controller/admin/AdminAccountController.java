@@ -9,6 +9,7 @@ import com.luketran.identity.service.AccountLogoutService;
 import com.luketran.identity.service.AccountService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -42,17 +43,21 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
             description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
         )
     })
     public ApiResponse<Void> createForceLogout(@PathVariable UUID id) {
@@ -70,17 +75,21 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
             description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
         )
     })
     public ApiResponse<Boolean> getForceLogoutStatus(@PathVariable UUID id) {
@@ -97,22 +106,26 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "400",
             description = "Dữ liệu đầu vào không hợp lệ hoặc username/email/phone đã tồn tại",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
             description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
         )
     })
     public ApiResponse<UUID> create(@Valid @RequestBody AccountCreateInputRequest inputRequest) {
@@ -129,27 +142,31 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "400",
             description = "Dữ liệu không hợp lệ (mật khẩu trống hoặc không đúng format)",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
+                    """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "404",
             description = "Không tìm thấy tài khoản",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
             description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
         )
     })
     public ApiResponse<Void> resetPassword(@PathVariable UUID id, @Valid @RequestBody AdminResetPasswordRequest request) {
@@ -162,7 +179,7 @@ public class AdminAccountController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Trả về chi tiết tài khoản"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy tài khoản",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<AccountDetailDataResponse> getDetail(@PathVariable UUID id) {
         return ApiResponse.success(accountService.retreive(id));
@@ -182,7 +199,7 @@ public class AdminAccountController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Xóa thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy tài khoản",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<Void> softDelete(@PathVariable UUID id) {
         accountService.softDelete(id);

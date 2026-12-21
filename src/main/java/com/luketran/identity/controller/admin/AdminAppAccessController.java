@@ -35,7 +35,7 @@ public class AdminAppAccessController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Tạo thành công, trả về UUID"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy App hoặc Role",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<UUID> create(@Valid @RequestBody AppAccessCreateRequest request) {
         return ApiResponse.success(appAccessService.create(request));
@@ -48,7 +48,7 @@ public class AdminAppAccessController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Cập nhật thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy AppAccess hoặc Role",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<Void> update(@PathVariable UUID id, @Valid @RequestBody AppAccessUpdateRequest request) {
         appAccessService.update(id, request);
@@ -61,7 +61,7 @@ public class AdminAppAccessController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy AppAccess",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<AppAccessDataResponse> getByAppAccount(@PathVariable String appCode, @PathVariable UUID accountId) {
         return ApiResponse.success(appAccessService.getByAppCodeAndAccountId(appCode, accountId));
@@ -73,7 +73,7 @@ public class AdminAppAccessController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Xóa thành công"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Không tìm thấy AppAccess",
-            content = @Content(schema = @Schema(implementation = com.luketran.identity.dto.response.ApiResponse.class)))
+            content = @Content(schema = @Schema(implementation = ApiResponse.class)))
     })
     public ApiResponse<Void> softDelete(@PathVariable UUID id) {
         appAccessService.softDelete(id);

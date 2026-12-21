@@ -11,7 +11,9 @@ import com.luketran.identity.entity.AccountAuth;
 import com.luketran.identity.enums.AuthFieldType;
 import com.luketran.identity.exception.ResourceNotFoundException;
 import com.luketran.identity.helper.PasswordHelper;
+import com.luketran.identity.exception.IdentityErrorCode;
 import com.luketran.identity.helper.RandomHelper;
+import error.BaseException;
 import com.luketran.identity.repository.AccountAuthRepository;
 import com.luketran.identity.repository.AccountRepository;
 import com.luketran.identity.repository.AccountSessionRepository;
@@ -67,7 +69,7 @@ public class AccountServiceImpl implements AccountService {
     private void createAuthField(Account account, AuthFieldType fieldType, String fieldValue) {
         Optional<AccountAuth> existing = accountAuthRepository.findByFieldTypeAndFieldValueAndDeletedAtIsNull(fieldType, fieldValue);
         if (existing.isPresent()) {
-            throw new IllegalArgumentException("Auth field already exists: " + fieldType + " = " + fieldValue);
+            throw new BaseException(IdentityErrorCode.AUTH_FIELD_EXISTS, 400);
         }
 
         AccountAuth auth = new AccountAuth();
@@ -88,7 +90,7 @@ public class AccountServiceImpl implements AccountService {
                 // Check uniqueness before updating
                 Optional<AccountAuth> duplicate = accountAuthRepository.findByFieldTypeAndFieldValueAndDeletedAtIsNull(fieldType, input.getFieldValue());
                 if (duplicate.isPresent() && !duplicate.get().getId().equals(aa.getId())) {
-                    throw new IllegalArgumentException("Auth field already exists: " + fieldType + " = " + input.getFieldValue());
+                    throw new BaseException(IdentityErrorCode.AUTH_FIELD_EXISTS, 400);
                 }
                 aa.setFieldValue(input.getFieldValue());
                 accountAuthRepository.save(aa);
