@@ -1,6 +1,13 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Đã tích hợp Hantran Security đến bài 6.3.5.6 trên nhánh `codex/simplify-identity-service`. Tiếp theo là bước 7, Token Versioning cho Force Logout. Xem [mục lục ôn phỏng vấn](../src/main/java/com/luketran/identity/INTERVIEW.md).
+**Trạng thái** — Đã nghiệm thu cả 7 bước trên nhánh `codex/simplify-identity-service`. Xem [mục lục ôn phỏng vấn](../src/main/java/com/luketran/identity/INTERVIEW.md).
+
+## Nghiệm thu bước 7
+
+- `./verify-identity.ps1` đạt 110/110 test, gồm 47 integration test HTTP trên PostgreSQL tạm với Flyway V1–V7. Không bỏ qua test nào. Đã kiểm tra rollback, hai thứ tự tranh chấp khóa khi refresh và thu hồi, cùng hai App cho một tài khoản. Mỗi cặp tài khoản và App chỉ có một phiên hoạt động.
+- Lab HTTP chạy riêng với hai database tạm. Sau khi đăng ký permission `greeting.read` và cấp quyền cho tài khoản, JWT của HANTRAN_SAMPLE gọi được Sample. Force Logout đổi kết quả kiểm tra từ `false` sang `true`, refresh cũ nhận 401 `SESSION_INVALID`. Sau đăng nhập lại, JWT mới nhận `false`, JWT cũ vẫn nhận `true`.
+- Dừng Identity, gọi Sample bằng JWT mới có hạn một phút được 200. Sau 125 giây, cùng JWT nhận 401 `INVALID_TOKEN` và Bearer challenge. Đây là lab riêng, không tính trong 110 test.
+- Khi nâng cấp, dùng đúng baseline Flyway của Identity mới. V7 xóa bảng `account_logout`. JWT thiếu `tokenVersion` bị Identity từ chối trên hai chain bảo vệ. Client cần đọc `meta/data`, bỏ GET quản trị ForceLogout và bỏ tham chiếu `sessions[].id` trong Account Detail. Chưa xác minh các client ngoài hai repo.
 
 ## Tiến độ bước 6
 
@@ -14,7 +21,7 @@
 - [x] 6.3.5.1–6.3.5.3 — Ba chain theo thứ tự Public, Admin, ForceLogout. Cài [Hantran Security có hai chế độ DSL](https://github.com/TranTrongHan/hantran-boot-starter/commit/82feb52de277da70e55bedabf990c63effa72275) bằng `mvn -pl hantran-boot-security -am install` từ repo Hantran trước khi build Identity với SNAPSHOT mới.
 - [x] 6.3.5.4–6.3.5.5 — ForceLogout và audit dùng `CurrentUserProvider`. Auditor ưu tiên actor của transaction. Đã gỡ filter cũ và bypass, dùng handler 401/403 của Hantran.
 - [x] 6.3.5.6 — `./verify-identity.ps1` đạt 93/93, gồm 34 integration test với HTTP thật và PostgreSQL tạm, Flyway V1–V6. Đã kiểm tra cả đổi khóa và soft delete trên hai chain bảo vệ.
-- [ ] Bước 7 — Thay cờ logout đọc một lần bằng phiên bản token của tài khoản. Kiểm tra refresh đồng thời với thu hồi và hai thiết bị trên hai App.
+- [x] Bước 7 — Thay cờ logout đọc một lần bằng phiên bản token của tài khoản. Kiểm tra refresh đồng thời với thu hồi và hai thiết bị trên hai App.
 
 ## Tiến độ bước 5
 
@@ -123,6 +130,7 @@ Tích hợp cả bốn module trong cùng đợt refactor.
 | `V4__create_session_tables.sql` | Phiên theo tài khoản và app, hạn phiên, yêu cầu đặt lại mật khẩu |
 | `V5__create_setup_and_settings_tables.sql` | Setting và một bản ghi trạng thái Setup chưa hoàn tất để khóa khi khởi tạo |
 | `V6__create_indexes.sql` | Index phục vụ tra cứu quyền, phiên và thu hồi theo tài khoản, tránh trùng index của ràng buộc duy nhất |
+| `V7__drop_account_logout.sql` | Xóa bảng cờ cũ sau khi chuyển sang `account.token_version` |
 
 Đề xuất dùng `Instant` và PostgreSQL `TIMESTAMPTZ` cho thời điểm audit và hạn phiên. Flyway quản lý DDL, Hibernate chạy `validate`. Nếu cần quay lại phiên bản cũ, dùng bản build cũ cùng cấu hình database cũ. Dữ liệu phát sinh trên database mới không tự đồng bộ về bản cũ.
 
@@ -172,7 +180,8 @@ Public chỉ mở các POST đăng nhập, Google, refresh và Setup cùng các 
 - Dùng Token Versioning thay cờ logout đọc một lần. Login và refresh đưa phiên bản của tài khoản vào JWT. Không đưa ID session vào JWT vì ID này đang là refresh token.
 - Khi admin buộc đăng xuất, tăng `tokenVersion` và thu hồi mọi session của tài khoản trong cùng transaction. Refresh token cũ mất hiệu lực ngay.
 - Mọi phiên cũ có JWT còn hạn đều nhận `true` khi kiểm tra ForceLogout, kể cả khi thiết bị khác đã kiểm tra hoặc đăng nhập lại. Phiên mới nhận `false`.
-- Các service xác minh JWT cục bộ. Access token cũ vẫn có thể được chấp nhận đến khi hết hạn. Hoãn Redis đến khi cần kiểm tra thu hồi tức thời trên nhiều service.
+- Phương án A dùng access token ngắn hạn. Sample xác minh JWT cục bộ nên JWT cũ có thể dùng tới khi hết hạn cộng clock skew. Client gọi GET để biết cần đăng xuất. Nếu client bỏ qua bước này, Sample vẫn có thể trả 200. Chưa dùng Redis hoặc introspection.
+- Refresh và PUT quản trị cùng khóa hàng Account bằng `PESSIMISTIC_WRITE`. Refresh đọc lại phiên sau khi lấy khóa. Mỗi PUT thành công đều tăng phiên bản, kể cả khi không còn phiên.
 
 ## 6. Lộ trình triển khai đề xuất
 
@@ -198,9 +207,9 @@ Mỗi giai đoạn có một commit riêng sau khi kiểm chứng. Chạy `.\ver
 - [x] Kiểm tra JSON `meta/data` cho thành công và lỗi MVC 400, 401, 403, 404, 500.
 - [x] Kiểm tra JSON `meta/data` cho 401, 403 từ Spring Security và Bearer challenge ở các API được bảo vệ.
 - [x] Cả ba nhóm quản trị từ chối token HANTRAN_SAMPLE có scope admin với 401. Đã kiểm tra thiếu token, sai chữ ký, hết hạn vượt dung sai và thiếu quyền trên `/Admin/App/All`.
-- [ ] Lặp lại đầy đủ các ca lỗi trên hai endpoint `/AppPermission/All` và `/AppRole/All`.
+- [x] Lặp lại đầy đủ các ca lỗi trên hai endpoint `/AppPermission/All` và `/AppRole/All`.
 - [x] Login và refresh thành công với thông tin hợp lệ dù Bearer hết hạn. Refresh ghi audit theo chủ phiên.
-- [ ] Kiểm tra phiên bị thu hồi khi Bearer còn hạn và xác nhận Bearer không thay thế mật khẩu hay mã Setup.
-- [ ] Dùng hai app trên hai thiết bị của cùng tài khoản. Sau Force Logout, cả hai refresh token cũ bị từ chối. Thiết bị A nhận `true` rồi đăng nhập lại và nhận `false` với JWT mới. Thiết bị B dùng JWT cũ còn hạn vẫn nhận `true`.
-- [ ] Lặp lại Force Logout, kiểm tra tài khoản khác không bị ảnh hưởng. Khi refresh chạy đồng thời với thu hồi, phiên cũ không nhận được token mang phiên bản mới.
-- [ ] Khi Identity dừng, Sample API vẫn xác minh cục bộ được JWT hợp lệ còn hạn và từ chối JWT hết hạn. Ghi rõ giới hạn thu hồi ở mục 5 trong hướng dẫn tích hợp.
+- [x] Kiểm tra phiên bị thu hồi khi Bearer còn hạn và xác nhận Bearer không thay thế mật khẩu hay mã Setup.
+- [x] Dùng hai app trên hai thiết bị của cùng tài khoản. Sau Force Logout, cả hai refresh token cũ bị từ chối. Thiết bị A nhận `true` rồi đăng nhập lại và nhận `false` với JWT mới. Thiết bị B dùng JWT cũ còn hạn vẫn nhận `true`.
+- [x] Lặp lại Force Logout, kiểm tra tài khoản khác không bị ảnh hưởng. Khi refresh chạy đồng thời với thu hồi, phiên cũ không nhận được token mang phiên bản mới.
+- [x] Khi Identity dừng, Sample API vẫn xác minh cục bộ được JWT hợp lệ còn hạn và từ chối JWT hết hạn. Ghi rõ giới hạn thu hồi ở mục 5 trong hướng dẫn tích hợp.

@@ -3,7 +3,6 @@ package com.luketran.identity.controller.common;
 import com.luketran.identity.dto.response.TokenDataResponse;
 import com.luketran.identity.service.AccountLogoutService;
 import com.luketran.identity.service.IdentityService;
-import org.hantran.boot.security.currentuser.CurrentUserProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,14 +30,11 @@ class IdentityControllerTest {
     @Mock
     private AccountLogoutService accountLogoutService;
 
-    @Mock
-    private CurrentUserProvider currentUserProvider;
-
     private IdentityController controller;
 
     @BeforeEach
     void setUp() {
-        controller = new IdentityController(identityService, accountLogoutService, currentUserProvider);
+        controller = new IdentityController(identityService, accountLogoutService);
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

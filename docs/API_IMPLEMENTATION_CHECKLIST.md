@@ -10,9 +10,8 @@ Danh sach cac API can implement cho identity-service.
 |---|--------|----------|-------|
 | 1 | POST | `/Identity/Login/Password` | Dang nhap bang mat khau |
 | 2 | POST | `/Identity/RefreshToken` | Lam moi Access Token bang Refresh Token |
-| 3 | GET | `/Identity/ForceLogout` | User tu check minh co bi ep dang xuat khong (one-shot) |
+| 3 | GET | `/Identity/ForceLogout` | So sánh phiên bản JWT với tài khoản, không đổi kết quả khi đọc lại |
 | 4 | PUT | `/Admin/Account/{id}/ForceLogout` | Admin ep dang xuat 1 account |
-| 5 | GET | `/Admin/Account/{id}/ForceLogout` | Admin check trang thai force-logout |
 | 8 | POST | `/Admin/App` | Tao App moi |
 | 9 | GET | `/Admin/App/All` | List tat ca apps |
 | 10 | PUT | `/Admin/App/{id}` | Cap nhat App |
@@ -129,9 +128,6 @@ Danh sach cac API can implement cho identity-service.
 | # | File | Van de | Cach fix |
 |---|------|--------|----------|
 | 1 | `RefreshTokenRequest.java` | `@NotBlank` tren field `UUID` — khong hoat dong | Doi field thanh `String`, parse UUID trong service |
-| 2 | `AccountLogoutJpaEntity.java` | Field `accountID` (viet hoa ID) — Spring Data query fail | Doi thanh `accountId` |
-| 3 | `AccountLogoutRepositoryAdapter.java` | `deleteByAccountID()` body rong, `save()` return null | Implement goi `jpaRepository` |
-| 4 | `IdentityService.loginByPassword()` | Chua xoa AccountLogout flag khi login thanh cong | Inject `AccountLogoutRepository`, them `deleteByAccountID(account.getId())` sau `onSuccessLogin` |
 
 ---
 

@@ -1,7 +1,8 @@
 package com.luketran.identity.service.impl;
 
-import com.luketran.identity.entity.AccountLogout;
-import com.luketran.identity.repository.AccountLogoutRepository;
+import com.luketran.identity.entity.Account;
+import com.luketran.identity.exception.ResourceNotFoundException;
+import com.luketran.identity.repository.AccountRepository;
 import com.luketran.identity.repository.AccountSessionRepository;
 import com.luketran.identity.service.AccountLogoutService;
 import lombok.RequiredArgsConstructor;
@@ -13,36 +14,23 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AccountLogoutServiceImpl implements AccountLogoutService {
-    private final AccountLogoutRepository accountLogoutRepository;
+    private final AccountRepository accountRepository;
     private final AccountSessionRepository accountSessionRepository;
 
     @Override
-    @Transactional
-    public boolean checkForceLogout(UUID accountId) {
-        boolean isExisted = accountLogoutRepository.findByAccountIdAndDeletedAtIsNull(accountId).isPresent();
-        if (isExisted) {
-            accountLogoutRepository.deleteByAccountId(accountId);
-            return true;
-        }
-        return false;
+    @Transactional(readOnly = true)
+    public boolean checkForceLogout(UUID accountId, long tokenVersion) {
+        return accountRepository.findByIdAndDeletedAtIsNull(accountId)
+                .map(account -> account.getTokenVersion() != tokenVersion)
+                .orElse(true);
     }
 
     @Override
     @Transactional
     public void createForceLogout(UUID accountId) {
-        // 1. Xóa toàn bộ sessions (invalidate refresh tokens)
+        Account account = accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+        account.incrementTokenVersion();
         accountSessionRepository.deleteAllByAccountId(accountId);
-
-        // 2. Tạo flag nếu chưa có
-        if (accountLogoutRepository.findByAccountIdAndDeletedAtIsNull(accountId).isEmpty()) {
-            AccountLogout logout = new AccountLogout();
-            logout.setAccountId(accountId);
-            accountLogoutRepository.save(logout);
-        }
-    }
-
-    @Override
-    public boolean isForceLoggedOut(UUID accountId) {
-        return accountLogoutRepository.findByAccountIdAndDeletedAtIsNull(accountId).isPresent();
     }
 }

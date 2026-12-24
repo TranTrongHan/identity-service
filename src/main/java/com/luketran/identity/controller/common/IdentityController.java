@@ -15,8 +15,9 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.hantran.boot.security.currentuser.CurrentUserProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import response.ApiResponse;
 
@@ -29,7 +30,6 @@ import java.util.UUID;
 public class IdentityController {
     private final IdentityService identityService;
     private final AccountLogoutService accountLogoutService;
-    private final CurrentUserProvider currentUserProvider;
 
 
     @PostMapping("/Login/Password")
@@ -106,11 +106,11 @@ public class IdentityController {
 
     @GetMapping("/ForceLogout")
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Yêu cầu ForceLogout", description = "Kiểm tra và thực hiện ForceLogout đối với tài khoản hiện tại từ Security Context.")
+    @Operation(summary = "Kiểm tra Force Logout", description = "So sánh tokenVersion trong JWT với phiên bản hiện tại của tài khoản. Có thể kiểm tra nhiều lần.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",
-            description = "Thực hiện thành công (trả về true nếu tài khoản bị bắt buộc đăng xuất và đã bị xóa trạng thái logout, ngược lại trả về false)"
+            description = "data là true nếu phiên bản khác nhau hoặc tài khoản không còn tồn tại hay đã bị xóa. Nếu phiên bản khớp, data là false."
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
@@ -125,10 +125,10 @@ public class IdentityController {
             content = @Content(schema = @Schema(implementation = ApiResponse.class))
         )
     })
-    public ApiResponse<Boolean> forceLogout() {
-        var user = currentUserProvider.getCurrentUser().orElseThrow(() ->
-                new com.luketran.identity.exception.AuthenticationException("User not authenticated"));
-        return ApiResponse.success(accountLogoutService.checkForceLogout(UUID.fromString(user.accountId())));
+    public ApiResponse<Boolean> forceLogout(@AuthenticationPrincipal Jwt jwt) {
+        UUID accountId = UUID.fromString(jwt.getClaimAsString("id"));
+        Number tokenVersion = jwt.getClaim("tokenVersion");
+        return ApiResponse.success(accountLogoutService.checkForceLogout(accountId, tokenVersion.longValue()));
     }
 
     @PostMapping("/Auth/Google")

@@ -33,4 +33,8 @@ public class Account extends BaseEntity {
 
     @Column(name = "access_denied_until", nullable = true)
     private Instant accessDeniedUntil;
+
+    public void incrementTokenVersion() {
+        tokenVersion++;
+    }
 }

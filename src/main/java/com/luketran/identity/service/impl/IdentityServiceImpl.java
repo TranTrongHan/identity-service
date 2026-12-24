@@ -43,7 +43,6 @@ public class IdentityServiceImpl implements IdentityService {
     private final AppRolePermissionRepository appRolePermissionRepository;
     private final AppPermissionRepository appPermissionRepository;
     private final TokenService tokenService;
-    private final AccountLogoutRepository accountLogoutRepository;
     private final AppGoogleStateRepository appGoogleStateRepository;
     private final ResetPasswordRequestRepository resetPasswordRequestRepository;
     private final GoogleOAuthClient googleOAuthClient;
@@ -84,9 +83,6 @@ public class IdentityServiceImpl implements IdentityService {
         String accessToken = generateAccessToken(account, app);
         onSuccessLogin(account);
 
-        // Clear force-logout flag nếu có (khi user login lại thành công)
-        accountLogoutRepository.deleteByAccountId(account.getId());
-
         // 6. Create/extend session (refresh token)
         AccountSession session = accountSessionService.createOrExtend(account.getId(), app.getId());
 
@@ -111,26 +107,16 @@ public class IdentityServiceImpl implements IdentityService {
             throw new SessionInvalidException();
         }
 
-        AccountSession session;
-        try {
-            session = accountSessionService.getById(sessionId);
-        } catch (ResourceNotFoundException e) {
-            throw new SessionInvalidException();
-        }
-
-        if (session == null || Instant.now().isAfter(session.getExpiredAt())) {
-            throw new SessionInvalidException();
-        }
-
-        // Load Account & App to generate access token
-        Account account = accountRepository.findByIdAndDeletedAtIsNull(session.getAccountId())
-                .orElseThrow(() -> new AuthenticationException("Invalid credentials"));
+        // Read only the owner before locking. Force Logout may delete the session while we wait.
+        UUID accountId = accountSessionService.getAccountId(sessionId);
+        Account account = accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(SessionInvalidException::new);
+        AccountSession session = accountSessionService.getActiveSession(sessionId, accountId);
         App app = appRepository.findByIdAndDeletedAtIsNull(session.getAppId())
                 .orElseThrow(() -> new ResourceNotFoundException("App not found"));
 
         auditor.authenticated(account.getId());
-        // Extend session
-        session = accountSessionService.extend(session.getId());
+        session.setExpiredAt(Instant.now().plus(app.getSessionLifetimeMinutes(), ChronoUnit.MINUTES));
 
         // Generate access token
         String accessToken = generateAccessToken(account, app);
@@ -293,10 +279,7 @@ public class IdentityServiceImpl implements IdentityService {
             appAccessRepository.save(newAccess);
         }
 
-        // 6. Clear force-logout flag
-        accountLogoutRepository.deleteByAccountId(account.getId());
-
-        // 7. Create session + generate token
+        // 6. Create session + generate token
         AccountSession session = accountSessionService.createOrExtend(account.getId(), app.getId());
         String accessToken = generateAccessToken(account, app);
 

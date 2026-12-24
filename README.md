@@ -11,7 +11,7 @@ A **Identity & Access Management (IAM)** microservice built with Java Spring Boo
 - **Parent-Child Permission Hierarchy** — assign a parent permission, automatically grant all children (transitive expansion)
 - **Dynamic JWT Signing Keys** — per-app HMAC-SHA256 keys; token from App A cannot be used in App B
 - **Revocable Refresh Tokens** — refresh token = server-side session UUID (not JWT), enabling force-logout and instant revocation
-- **Force Logout** — admin can instantly invalidate all sessions + flag account for client-side detection
+- **Force Logout** — a single transaction increments `account.token_version` and revokes all refresh sessions. A locally verified access token can still work until expiry plus clock skew. See [the integration notes](docs/REFACTOR_DECISIONS.md#5-force-logout-trên-mọi-ứng-dụng-và-thiết-bị).
 - **Brute Force Protection** — progressive lockout with configurable thresholds
 - **Database Migrations** — versioned schema with Flyway
 
@@ -59,7 +59,7 @@ identity-service/
 |   +-- helper/
 +-- src/main/resources/
 |   +-- application.yaml
-|   +-- db/migration/       # Flyway V1-V6
+|   +-- db/migration/       # Flyway V1-V7
 +-- src/test/java/
 +-- verify-identity.ps1
 +-- docs/
@@ -84,12 +84,11 @@ account                    account_auth              account_session
 | token_version    |
 | wrong_login_count|       +------------------+      +------------------+
 | access_denied_until|
-| created_at       |      account_logout
-| deleted_at       |      +------------------+
-+------------------+      | id (UUID, PK)    |
-                          | account_id (FK)  |
-                          | created_at       |
-app                       +------------------+
+| created_at       |
+| deleted_at       |
++------------------+
+
+app
 +------------------+
 | id (UUID, PK)    |      app_access
 | code (UNIQUE)    |      +------------------+
@@ -153,7 +152,7 @@ Business errors carry a code in `meta.code` and `data: null`. For example, inval
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/Identity/ForceLogout` | Check if current account is force-logged-out (one-shot) |
+| GET | `/Identity/ForceLogout` | Compare the JWT `tokenVersion` with the account version on every check |
 
 ### Admin (requires `admin` scope)
 
@@ -165,7 +164,6 @@ Business errors carry a code in `meta.code` and `data: null`. For example, inval
 | PUT | `/Admin/Account/{id}/Password` | Set/reset password |
 | DELETE | `/Admin/Account/{id}` | Soft-delete account |
 | PUT | `/Admin/Account/{id}/ForceLogout` | Force logout account |
-| GET | `/Admin/Account/{id}/ForceLogout` | Check force-logout status |
 | POST | `/Admin/App` | Create new App |
 | GET | `/Admin/App/All` | List all apps |
 | PUT | `/Admin/App/{id}` | Update App |

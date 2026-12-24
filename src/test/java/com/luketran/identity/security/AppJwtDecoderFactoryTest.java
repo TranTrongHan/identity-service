@@ -79,6 +79,20 @@ class AppJwtDecoderFactoryTest {
     }
 
     @Test
+    void rejectsMissingNegativeAndNonIntegerTokenVersions() {
+        for (Object value : new Object[]{null, -1, "7", 1.5, true}) {
+            reject(claims(app).claim("tokenVersion", value));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 7, Long.MAX_VALUE})
+    void acceptsNonNegativeLongTokenVersions(long version) {
+        var jwt = factory.create(app).decode(sign(claims(app).claim("tokenVersion", version), app));
+        assertThat(jwt.<Number>getClaim("tokenVersion").longValue()).isEqualTo(version);
+    }
+
+    @Test
     void rejectsTimestampsBeyondDefaultSkew() {
         reject(claims(app).expiration(Date.from(now.minusSeconds(90))));
         reject(claims(app).notBefore(Date.from(now.plusSeconds(90))));
@@ -120,6 +134,7 @@ class AppJwtDecoderFactoryTest {
 
     private JwtBuilder claims(App issuer) {
         return Jwts.builder().issuer(issuer.getCode()).claim("id", id)
+                .claim("tokenVersion", 0)
                 .expiration(Date.from(now.plusSeconds(300)));
     }
 

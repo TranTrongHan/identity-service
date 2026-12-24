@@ -33,6 +33,7 @@ public class TokenServiceImpl implements TokenService {
 
         Map<String, Object> claims = new HashMap<>();
         claims.put("id", account.getId().toString());
+        claims.put("tokenVersion", account.getTokenVersion());
         claims.put("name", account.getName());
 
         if (account.getAvatarUrl() != null && !account.getAvatarUrl().isBlank()) {

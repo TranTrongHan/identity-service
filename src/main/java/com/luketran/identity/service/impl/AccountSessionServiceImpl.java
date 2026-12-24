@@ -2,7 +2,7 @@ package com.luketran.identity.service.impl;
 
 import com.luketran.identity.entity.AccountSession;
 import com.luketran.identity.entity.App;
-import com.luketran.identity.exception.ResourceNotFoundException;
+import com.luketran.identity.exception.SessionInvalidException;
 import com.luketran.identity.repository.AccountSessionRepository;
 import com.luketran.identity.service.AccountSessionService;
 import com.luketran.identity.service.AppService;
@@ -45,28 +45,16 @@ public class AccountSessionServiceImpl implements AccountSessionService {
         }
     }
 
-    /**
-     * @param sessionId
-     * @return
-     */
     @Override
-    public AccountSession getById(UUID sessionId) {
-        return accountSessionRepository.findByIdAndDeletedAtIsNull(sessionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Account Session not found"));
+    public UUID getAccountId(UUID sessionId) {
+        return accountSessionRepository.findAccountIdBySessionId(sessionId)
+                .orElseThrow(SessionInvalidException::new);
     }
 
-    /**
-     * @param sessionId
-     * @return
-     */
     @Override
-    public AccountSession extend(UUID sessionId) {
-        AccountSession accountSession = this.getById(sessionId);
-        App app = appService.findById(accountSession.getAppId());
-        accountSession.setExpiredAt(Instant.now().plus(app.getSessionLifetimeMinutes(), ChronoUnit.MINUTES));
-        return accountSessionRepository.save(accountSession);
-
+    public AccountSession getActiveSession(UUID sessionId, UUID accountId) {
+        return accountSessionRepository.findByIdAndAccountIdAndDeletedAtIsNull(sessionId, accountId)
+                .filter(session -> session.getExpiredAt().isAfter(Instant.now()))
+                .orElseThrow(SessionInvalidException::new);
     }
-
-
 }

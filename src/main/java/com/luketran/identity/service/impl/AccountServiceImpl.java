@@ -168,7 +168,6 @@ public class AccountServiceImpl implements AccountService {
         // Map sessions
         response.setSessions(accountSessionRepository.findAllByAccountIdAndDeletedAtIsNullAndAppDeletedAtIsNull(accountId).stream().map(session -> {
             var item = new AccountDetailDataResponse.SessionItem();
-            item.setId(session.getId());
             item.setAppCode(session.getApp() != null ? session.getApp().getCode() : null);
             item.setExpiredAt(session.getExpiredAt());
             item.setCreatedAt(session.getCreatedAt());

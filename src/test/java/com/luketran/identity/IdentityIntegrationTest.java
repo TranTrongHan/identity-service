@@ -3,9 +3,12 @@ package com.luketran.identity;
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import com.luketran.identity.config.IdentityAuditor;
+import com.luketran.identity.dto.request.RefreshTokenRequest;
 import com.luketran.identity.helper.PasswordHelper;
 import com.luketran.identity.helper.RandomHelper;
+import com.luketran.identity.service.AccountLogoutService;
 import com.luketran.identity.service.GoogleOAuthClient;
+import com.luketran.identity.service.IdentityService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -49,9 +52,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpMethod.*;
 
@@ -128,6 +134,8 @@ class IdentityIntegrationTest {
         assertThat(properties).containsOnlyKeys("meta", "data");
         assertThat(setup(null)).isEqualTo(403);
         assertThat(setup("incorrect")).isEqualTo(403);
+        // Before initialization, even the correct secret in the wrong header must fail.
+        assertThat(setup(null, SETUP_SECRET)).isEqualTo(403);
 
         jdbc.execute("alter table app_access add constraint simulate_failure check (scope <> 'admin')");
         try {
@@ -163,7 +171,12 @@ class IdentityIntegrationTest {
     }
 
     private int setup(String secret) {
+        return setup(secret, null);
+    }
+
+    private int setup(String secret, String bearer) {
         var request = client.post().uri("/Setup/Initialize").contentType(MediaType.APPLICATION_JSON);
+        if (bearer != null) request.headers(headers -> headers.setBearerAuth(bearer));
         if (secret != null) request.header("X-Setup-Secret", secret);
         var response = request.body("""
                 {"username":"itadmin","password":"test-password","email":"admin@example.test"}
@@ -338,6 +351,30 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void passwordLoginAndRepeatedRefreshPreserveAccountTokenVersion() {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itversion", "reader");
+        jdbc.update("update account set token_version = 7 where id = ?", id);
+
+        DocumentContext tokens = login("itversion", "test-password", 200);
+        assertTokenVersion(tokens, id, 7);
+        for (int i = 0; i < 10; i++) {
+            tokens = refresh(tokens.read("$.data.refreshToken", String.class), 200);
+            assertTokenVersion(tokens, id, 7);
+            assertThat(jdbc.queryForObject("select token_version from account where id = ?", Long.class, id))
+                    .isEqualTo(7L);
+        }
+    }
+
+    private void assertTokenVersion(DocumentContext tokens, UUID owner, long expectedVersion) {
+        String token = tokens.read("$.data.accessToken");
+        Claims claims = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(identityKey.getBytes(StandardCharsets.UTF_8)))
+                .build().parseSignedClaims(token).getPayload();
+        assertThat(claims.get("id")).isEqualTo(owner.toString());
+        assertThat(claims.get("tokenVersion", Long.class)).isEqualTo(expectedVersion);
+    }
+
+    @Test
     void refreshExtendsSessionAndIssuesUsableAccessToken() {
         String session = login("itadmin", "test-password", 200).read("$.data.refreshToken");
         jdbc.update("update account_session set expired_at = now() + interval '2 minutes' where id = ?",
@@ -392,13 +429,30 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void forceLogoutKeepsOnlyAdminPutAndClientGetWithoutLegacyTable() {
+        String docs = client.get().uri("/v3/api-docs").retrieve().body(String.class);
+        Map<String, Object> admin = JsonPath.read(docs, "$.paths['/Admin/Account/{id}/ForceLogout']");
+        assertThat(admin).containsKey("put").doesNotContainKey("get");
+        Map<String, Object> user = JsonPath.read(docs, "$.paths['/Identity/ForceLogout']");
+        assertThat(user).containsKey("get");
+        assertThat(jdbc.queryForObject("select to_regclass('public.account_logout') is null", Boolean.class))
+                .isTrue();
+    }
+
+    @Test
     void accountDetailsIncludeAuthAccessAndSessionWithoutSecrets() {
-        String token = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        var tokens = login("itadmin", "test-password", 200);
+        String token = tokens.read("$.data.accessToken");
+        String refreshToken = tokens.read("$.data.refreshToken");
         var details = request(GET, "/Admin/Account/" + adminId, token, null, 200);
         assertThat(details.<List<String>>read("$.data.authMethods[*].fieldValue")).containsExactlyInAnyOrder("itadmin", "admin@example.test");
-        assertThat(details.read("$.data.appAccesses[0].appCode", String.class)).isEqualTo("IDENTITY");
-        assertThat(details.read("$.data.sessions[0].appCode", String.class)).isEqualTo("IDENTITY");
-        assertThat(details.jsonString()).doesNotContain("secretKey", "password", "signingKey", KEY);
+        assertThat(details.<List<String>>read("$.data.appAccesses[*].appCode")).contains("IDENTITY");
+        assertThat(details.<List<String>>read("$.data.sessions[*].appCode")).contains("IDENTITY");
+        List<Map<String, Object>> sessions = details.read("$.data.sessions");
+        assertThat(sessions).isNotEmpty().allSatisfy(session ->
+                assertThat(session).containsOnlyKeys("appCode", "createdAt", "expiredAt"));
+        assertThat(details.jsonString()).doesNotContain("secretKey", "password", "signingKey", KEY,
+                "refreshToken", refreshToken);
     }
 
     @Test
@@ -421,7 +475,6 @@ class IdentityIntegrationTest {
         String session = login("itmember", "test-password", 200).read("$.data.refreshToken");
         String logout = "/Admin/Account/" + id + "/ForceLogout";
         requestWithNullData(PUT, logout, token, null);
-        assertThat(request(GET, logout, token, null, 200).read("$.data", Boolean.class)).isTrue();
         assertError(refresh(session, 401), "SESSION_INVALID");
         requestWithNullData(DELETE, "/Admin/AppAccess/" + accessId, token, null);
         assertError(request(GET, path, token, null, 404), "RESOURCE_NOT_FOUND");
@@ -516,7 +569,7 @@ class IdentityIntegrationTest {
     }
 
     @Test
-    void googleLoginReturnsTokensForTheNewAccount() {
+    void googleLoginIssuesCurrentTokenVersionForNewAndReturningAccount() {
         jdbc.update("update app set google_client_id = 'test-client', google_client_secret = 'test-secret' where id = ?", appId);
         when(googleOAuthClient.exchangeCodeForUserInfo(
                 "test-client", "test-secret", "test-code", "https://example.test/callback"))
@@ -525,13 +578,19 @@ class IdentityIntegrationTest {
         DocumentContext tokens = request(POST, "/Identity/Login/Google/WithAccess", null, """
                 {"appCode":"IDENTITY","code":"test-code","redirectUri":"https://example.test/callback"}
                 """, 200);
-        String token = tokens.read("$.data.accessToken");
         UUID session = UUID.fromString(tokens.read("$.data.refreshToken"));
         UUID owner = jdbc.queryForObject("select account_id from account_session where id = ? and app_id = ?",
                 UUID.class, session, appId);
-        Claims claims = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(identityKey.getBytes(StandardCharsets.UTF_8)))
-                .build().parseSignedClaims(token).getPayload();
-        assertThat(claims.get("id")).isEqualTo(owner.toString());
+        assertTokenVersion(tokens, owner, 0);
+
+        jdbc.update("update account set token_version = 3 where id = ?", owner);
+        when(googleOAuthClient.exchangeCodeForUserInfo(
+                "test-client", "test-secret", "next-code", "https://example.test/callback"))
+                .thenReturn(new GoogleOAuthClient.GoogleUserInfo("google@example.test", "Google User", null));
+        DocumentContext returning = request(POST, "/Identity/Login/Google/WithAccess", null, """
+                {"appCode":"IDENTITY","code":"next-code","redirectUri":"https://example.test/callback"}
+                """, 200);
+        assertTokenVersion(returning, owner, 3);
     }
 
     @Test
@@ -586,6 +645,46 @@ class IdentityIntegrationTest {
                 """, 400);
         assertError(error, "AUTH_FIELD_EXISTS");
         assertThat(error.jsonString()).doesNotContain("itadmin", "test-password");
+    }
+
+    @Test
+    void permissionAndRoleListsRequireValidIdentityAdminTokens() {
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        String reader = login("itreader", "test-password", 200).read("$.data.accessToken");
+        String expired = signedAdminToken("IDENTITY", identityKey, -300);
+        String wrongKey = signedAdminToken("IDENTITY", KEY, 300);
+        for (String path : List.of("/AppPermission/All?appCode=IDENTITY", "/AppRole/All?appCode=IDENTITY")) {
+            request(GET, path, admin, null, 200);
+            securityError(GET, path, null, null, 401);
+            securityError(GET, path, expired, null, 401);
+            securityError(GET, path, wrongKey, null, 401);
+            securityError(GET, path, reader, null, 403);
+        }
+    }
+
+    @Test
+    void validBearerCannotReplacePasswordOrSetupSecret() {
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        assertThat(setup(null, admin)).isEqualTo(403);
+        createUser(UUID.randomUUID(), "itbearer", "reader");
+        assertError(request(POST, "/Identity/Login/Password", admin, """
+                {"username":"itbearer","password":"wrong","appCode":"IDENTITY"}
+                """, 401), "AUTHENTICATION_FAILED");
+    }
+
+    @Test
+    void revokedSessionCannotRefreshEvenWithAnUnexpiredBearer() {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itrevoked", "reader");
+        var tokens = login("itrevoked", "test-password", 200);
+        String jwt = tokens.read("$.data.accessToken");
+        String session = tokens.read("$.data.refreshToken");
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        requestWithNullData(PUT, "/Admin/Account/" + id + "/ForceLogout", admin, null);
+        assertThat(requiresLogout(tokens)).isTrue();
+        assertError(request(POST, REFRESH, jwt, """
+                {"refreshToken":"%s"}
+                """.formatted(session), 401), "SESSION_INVALID");
     }
 
     @Test
@@ -654,6 +753,196 @@ class IdentityIntegrationTest {
     }
 
     @Test
+    void refreshWaitsForForceLogoutThenRejectsTheDeletedSession(@Autowired AccountLogoutService logout)
+            throws Exception {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itlogoutfirst", "reader");
+        String session = login("itlogoutfirst", "test-password", 200).read("$.data.refreshToken");
+
+        raceOnAccountLock(() -> {
+            auditor.authenticated(adminId);
+            logout.createForceLogout(id);
+            return null;
+        }, () -> assertError(refresh(session, 401), "SESSION_INVALID"));
+
+        assertThat(tokenVersion(id)).isOne();
+        assertError(refresh(session, 401), "SESSION_INVALID");
+    }
+
+    @Test
+    void forceLogoutWaitsForRefreshThenRevokesTheRefreshedToken(@Autowired IdentityService identity)
+            throws Exception {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itrefreshfirst", "reader");
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        String session = login("itrefreshfirst", "test-password", 200).read("$.data.refreshToken");
+        var input = new RefreshTokenRequest();
+        input.setRefreshToken(session);
+
+        String refreshed = raceOnAccountLock(() -> identity.refreshToken(input).getAccessToken(),
+                () -> requestWithNullData(PUT, "/Admin/Account/" + id + "/ForceLogout", admin, null));
+
+        Claims claims = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(identityKey.getBytes(StandardCharsets.UTF_8)))
+                .build().parseSignedClaims(refreshed).getPayload();
+        assertThat(claims.get("tokenVersion", Long.class)).isZero();
+        assertThat(tokenVersion(id)).isOne();
+        assertThat(request(GET, FORCE_LOGOUT, refreshed, null, 200).read("$.data", Boolean.class)).isTrue();
+        assertError(refresh(session, 401), "SESSION_INVALID");
+    }
+
+    private <T> T raceOnAccountLock(Supplier<T> first, Runnable second) throws Exception {
+        record Race<T>(T value, Future<?> waiting) {}
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var result = transactions.execute(status -> {
+                // Keep the service transaction open until PostgreSQL confirms the HTTP request is waiting.
+                T value = first.get();
+                int holder = jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+                var waiting = executor.submit(second);
+                await().atMost(10, TimeUnit.SECONDS).until(() -> jdbc.queryForObject("""
+                        select exists (
+                            select 1 from pg_stat_activity
+                            where ? = any(pg_blocking_pids(pid))
+                              and query ilike '%from account %'
+                              and query ilike '%for %update%'
+                        )
+                        """, Boolean.class, holder));
+                return new Race<>(value, waiting);
+            });
+            result.waiting().get(10, TimeUnit.SECONDS);
+            return result.value();
+        }
+    }
+
+    @Test
+    void forceLogoutRevokesBothAppsAndIncrementsOnlyTheTargetAccountOnEveryCall() {
+        var adminLogin = login("itadmin", "test-password", 200);
+        String admin = adminLogin.read("$.data.accessToken");
+        long adminVersion = tokenVersion(adminId);
+        UUID id = UUID.randomUUID();
+        createUser(id, "itmulti", "reader");
+        jdbc.update("update account set token_version = 7 where id = ?", id);
+        grantSecondAppAccess(admin, id, "REVOKE");
+        String first = login("itmulti", "test-password", 200).read("$.data.refreshToken");
+        String second = request(POST, "/Identity/Login/Password", null, """
+                {"username":"itmulti","password":"test-password","appCode":"REVOKE"}
+                """, 200).read("$.data.refreshToken");
+        assertThat(second).isNotEqualTo(first);
+
+        String path = "/Admin/Account/" + id + "/ForceLogout";
+        requestWithNullData(PUT, path, admin, null);
+        assertThat(tokenVersion(id)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("select count(*) from account_session where account_id = ?",
+                Long.class, id)).isZero();
+        assertError(refresh(first, 401), "SESSION_INVALID");
+        assertError(refresh(second, 401), "SESSION_INVALID");
+
+        requestWithNullData(PUT, path, admin, null);
+        assertThat(tokenVersion(id)).isEqualTo(9);
+        assertThat(tokenVersion(adminId)).isEqualTo(adminVersion);
+        refresh(adminLogin.read("$.data.refreshToken"), 200);
+    }
+
+    @Test
+    void signingBackIntoOneAppDoesNotClearForceLogoutForEitherDevice() {
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        UUID id = UUID.randomUUID();
+        createUser(id, "itrelogin", "reader");
+        grantSecondAppAccess(admin, id, "RELOGIN");
+        String secondLogin = """
+                {"username":"itrelogin","password":"test-password","appCode":"RELOGIN"}
+                """;
+        var first = login("itrelogin", "test-password", 200);
+        var second = request(POST, "/Identity/Login/Password", null, secondLogin, 200);
+        assertThat(requiresLogout(first)).isFalse();
+        assertThat(requiresLogout(second)).isFalse();
+
+        requestWithNullData(PUT, "/Admin/Account/" + id + "/ForceLogout", admin, null);
+        assertThat(requiresLogout(first)).isTrue();
+        var firstAgain = login("itrelogin", "test-password", 200);
+        assertTokenVersion(firstAgain, id, 1);
+        assertThat(requiresLogout(firstAgain)).isFalse();
+
+        // Device B checks for the first time only after A has signed back in.
+        assertThat(requiresLogout(second)).isTrue();
+        var secondAgain = request(POST, "/Identity/Login/Password", null, secondLogin, 200);
+        assertThat(requiresLogout(secondAgain)).isFalse();
+        assertThat(requiresLogout(first)).isTrue();
+        assertThat(requiresLogout(second)).isTrue();
+        assertError(refresh(first.read("$.data.refreshToken"), 401), "SESSION_INVALID");
+        assertError(refresh(second.read("$.data.refreshToken"), 401), "SESSION_INVALID");
+        assertThat(requiresLogout(refresh(firstAgain.read("$.data.refreshToken"), 200))).isFalse();
+        assertThat(requiresLogout(refresh(secondAgain.read("$.data.refreshToken"), 200))).isFalse();
+        assertThat(tokenVersion(id)).isEqualTo(1);
+    }
+
+    private boolean requiresLogout(DocumentContext tokens) {
+        String jwt = tokens.read("$.data.accessToken");
+        return request(GET, FORCE_LOGOUT, jwt, null, 200).read("$.data", Boolean.class);
+    }
+
+    private void grantSecondAppAccess(String admin, UUID id, String appCode) {
+        String otherAppId = request(POST, APPS, admin, """
+                {"code":"%s","name":"%s","signingKey":"%s"}
+                """.formatted(appCode, appCode, RandomHelper.generateSecretKey(64)), 200).read("$.data");
+        jdbc.update("""
+                insert into app_access (id, account_id, app_id, scope, created_at, updated_at)
+                values (?, ?, ?, 'reader', now(), now())
+                """, UUID.randomUUID(), id, UUID.fromString(otherAppId));
+    }
+
+    private long tokenVersion(UUID id) {
+        return jdbc.queryForObject("select token_version from account where id = ?", Long.class, id);
+    }
+
+    @Test
+    void forceLogoutRejectsUnknownAndSoftDeletedAccounts() {
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        UUID deleted = UUID.randomUUID();
+        createUser(deleted, "itdeletedlogout", "reader");
+        jdbc.update("update account set deleted_at = now() where id = ?", deleted);
+        for (UUID id : List.of(UUID.randomUUID(), deleted)) {
+            assertError(request(PUT, "/Admin/Account/" + id + "/ForceLogout", admin, null, 404),
+                    "RESOURCE_NOT_FOUND");
+        }
+        assertThat(tokenVersion(deleted)).isZero();
+    }
+
+    @Test
+    void forceLogoutRollsBackWhenSessionRevocationFails() {
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        UUID id = UUID.randomUUID();
+        createUser(id, "itrollback", "reader");
+        jdbc.update("update account set token_version = 7 where id = ?", id);
+        String session = login("itrollback", "test-password", 200).read("$.data.refreshToken");
+
+        // PostgreSQL sequence updates survive rollback, so we can verify the version seen before failure.
+        jdbc.execute("create sequence logout_version_seen");
+        try {
+            jdbc.execute("""
+                    create function fail_session_delete() returns trigger language plpgsql as $$
+                    begin
+                        perform setval('logout_version_seen', token_version) from account where id = old.account_id;
+                        raise exception 'simulated session revocation failure';
+                    end; $$
+                    """);
+            jdbc.execute("""
+                    create constraint trigger fail_logout after delete on account_session
+                    deferrable initially deferred for each row when (old.account_id = '%s')
+                    execute function fail_session_delete()
+                    """.formatted(id));
+            assertError(request(PUT, "/Admin/Account/" + id + "/ForceLogout", admin, null, 500),
+                    "INTERNAL_ERROR");
+            assertThat(jdbc.queryForObject("select last_value from logout_version_seen", Long.class)).isEqualTo(8L);
+        } finally {
+            jdbc.execute("drop trigger if exists fail_logout on account_session");
+            jdbc.execute("drop function if exists fail_session_delete()");
+            jdbc.execute("drop sequence logout_version_seen");
+        }
+        assertThat(tokenVersion(id)).isEqualTo(7);
+        assertTokenVersion(refresh(session, 200), id, 7);
+    }
+
+    @Test
     void forceLogoutChecksOnlyTheAccountInTheJwt() {
         UUID id = UUID.randomUUID();
         createUser(id, "itlogout", "reader");
@@ -662,10 +951,43 @@ class IdentityIntegrationTest {
         requestWithNullData(PUT, "/Admin/Account/" + id + "/ForceLogout", admin, null);
         assertThat(request(GET, FORCE_LOGOUT, admin, null, 200).read("$.data", Boolean.class)).isFalse();
         assertThat(request(GET, FORCE_LOGOUT, owner, null, 200).read("$.data", Boolean.class)).isTrue();
+        assertThat(request(GET, FORCE_LOGOUT, owner, null, 200).read("$.data", Boolean.class)).isTrue();
+
+        String next = login("itlogout", "test-password", 200).read("$.data.accessToken");
+        assertThat(request(GET, FORCE_LOGOUT, next, null, 200).read("$.data", Boolean.class)).isFalse();
+        assertThat(request(GET, FORCE_LOGOUT, owner, null, 200).read("$.data", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void forceLogoutReturnsTrueForDeletedOrMissingAccountAndFutureVersion() {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itgone", "reader");
+        String token = login("itgone", "test-password", 200).read("$.data.accessToken");
+        jdbc.update("update account set deleted_at = now() where id = ?", id);
+        assertThat(request(GET, FORCE_LOGOUT, token, null, 200).read("$.data", Boolean.class)).isTrue();
+        String missing = signedToken("IDENTITY", identityKey, 300, UUID.randomUUID(), 0);
+        String future = signedToken("IDENTITY", identityKey, 300, adminId, tokenVersion(adminId) + 1);
+        for (String jwt : List.of(missing, future)) {
+            assertThat(request(GET, FORCE_LOGOUT, jwt, null, 200).read("$.data", Boolean.class)).isTrue();
+        }
+    }
+
+    @Test
+    void bothProtectedChainsRejectMissingOrInvalidTokenVersion() {
+        for (Object value : new Object[]{null, -1, "7", 1.5, true}) {
+            String token = signedToken("IDENTITY", identityKey, 300, adminId, value);
+            securityError(GET, FORCE_LOGOUT, token, null, 401);
+            securityError(GET, APPS + "/All", token, null, 401);
+        }
     }
 
     private String signedAdminToken(String issuer, String key, int expiresInSeconds) {
-        return Jwts.builder().issuer(issuer).claim("id", adminId.toString()).claim("scope", "admin")
+        return signedToken(issuer, key, expiresInSeconds, adminId, 0);
+    }
+
+    private String signedToken(String issuer, String key, int expiresInSeconds, UUID id, Object version) {
+        return Jwts.builder().issuer(issuer).claim("id", id.toString()).claim("scope", "admin")
+                .claim("tokenVersion", version)
                 .expiration(Date.from(Instant.now().plusSeconds(expiresInSeconds)))
                 .signWith(Keys.hmacShaKeyFor(key.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS512)
                 .compact();

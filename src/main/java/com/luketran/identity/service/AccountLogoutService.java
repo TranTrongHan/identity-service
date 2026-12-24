@@ -4,17 +4,12 @@ import java.util.UUID;
 
 public interface AccountLogoutService {
     /**
-     * User tự check mình có bị force-logout không (one-shot: consume flag sau khi check).
+     * Kiểm tra phiên bản JWT của tài khoản hiện tại, không thay đổi trạng thái đăng xuất.
      */
-    boolean checkForceLogout(UUID accountId);
+    boolean checkForceLogout(UUID accountId, long tokenVersion);
 
     /**
-     * Admin ép đăng xuất: xóa toàn bộ sessions + tạo flag AccountLogout.
+     * Tăng phiên bản và thu hồi toàn bộ phiên của tài khoản.
      */
     void createForceLogout(UUID accountId);
-
-    /**
-     * Admin check trạng thái force-logout (không consume flag).
-     */
-    boolean isForceLoggedOut(UUID accountId);
 }

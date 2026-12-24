@@ -36,8 +36,14 @@ public class AppJwtDecoderFactory {
         decoder.setJwtValidator(JwtValidators.createDefaultWithValidators(
                 timestamps,
                 new JwtIssuerValidator(app.getCode()),
-                new JwtClaimValidator<Object>("id", AppJwtDecoderFactory::isValidAccountId)));
+                new JwtClaimValidator<Object>("id", AppJwtDecoderFactory::isValidAccountId),
+                new JwtClaimValidator<Object>("tokenVersion", AppJwtDecoderFactory::isValidTokenVersion)));
         return decoder;
+    }
+
+    private static boolean isValidTokenVersion(Object value) {
+        return (value instanceof Long version && version >= 0)
+                || (value instanceof Integer number && number >= 0);
     }
 
     private static boolean isValidAccountId(Object value) {

@@ -6,23 +6,23 @@
 
 ## Trả lời trong 30 giây
 
-> Xóa phiên ngăn refresh. JWT đã phát hành có thể tiếp tục được chấp nhận tới khi hết hạn nếu API chỉ kiểm tra chữ ký và thời gian. Identity hiện thêm cờ account_logout để client kiểm tra.
+> Xóa phiên chặn refresh. Identity tăng `tokenVersion` để client nhận biết JWT cũ. Sample chỉ xác minh JWT cục bộ nên vẫn có thể chấp nhận JWT đó tới khi hết hạn cộng clock skew.
 
 ## Lần theo code
 
 ```text
-Admin yêu cầu logout → xóa phiên + ghi cờ
-checkForceLogout → đọc cờ → nếu có thì xóa và trả true
+PUT quản trị → khóa Account → tăng tokenVersion và xóa mọi phiên → commit
+GET /Identity/ForceLogout → so sánh tokenVersion trong JWT và Account
 ```
 
-`isForceLoggedOut` chỉ đọc, còn `checkForceLogout` tiêu thụ cờ. Dù endpoint kiểm tra của tài khoản dùng GET, lần đọc đầu có thể đổi kết quả lần sau.
+GET trả `true` nếu phiên bản khác nhau hoặc tài khoản không còn hoạt động do bị xóa. Kiểm tra nhiều lần hay đăng nhập lại ở thiết bị khác đều không làm JWT cũ hợp lệ trở lại theo phép so sánh này.
 
 ## Câu hỏi đào sâu
 
-**tokenVersion đã hoạt động chưa?**
+**Refresh chạy đồng thời với Force Logout thì sao?**
 
-Cột đã có trong schema. Việc phát hành version và kiểm tra version ở nơi chấp nhận JWT vẫn là kế hoạch bước 7. Phải cân nhắc thời gian dữ liệu cache có thể cũ.
+Hai transaction cùng khóa hàng Account. Nếu refresh lấy khóa trước, JWT vừa cấp mang phiên bản cũ. Nếu thu hồi lấy khóa trước, refresh đọc lại phiên sau khi lấy khóa và trả `401 SESSION_INVALID`.
 
 ## Tự kiểm tra
 
-Mô tả hai client cùng kiểm tra một flag và trường hợp client không kiểm tra. Tách tiêu chí thu hồi refresh khỏi tiêu chí từ chối access token.
+Vì sao cùng JWT nhận `200` tại `/hello`, `data: true` tại `/Identity/ForceLogout`, còn refresh token đi kèm nhận `401`?

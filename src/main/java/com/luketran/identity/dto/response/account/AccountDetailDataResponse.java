@@ -78,9 +78,6 @@ public class AccountDetailDataResponse extends BaseDataResponse {
     @Setter
     @Schema(description = "Phiên đăng nhập")
     public static class SessionItem {
-        @Schema(description = "Session ID (cũng là refresh token)")
-        private UUID id;
-
         @Schema(description = "Mã app", example = "IDENTITY")
         private String appCode;
 

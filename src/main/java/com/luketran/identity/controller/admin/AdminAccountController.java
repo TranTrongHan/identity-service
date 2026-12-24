@@ -40,7 +40,7 @@ public class AdminAccountController {
     private final AccountService accountService;
 
     @PutMapping("/{id}/ForceLogout")
-    @Operation(summary = "Ép đăng xuất tài khoản", description = "Xóa toàn bộ phiên đăng nhập (sessions) của tài khoản và tạo flag force-logout.")
+    @Operation(summary = "Ép đăng xuất tài khoản", description = "Tăng tokenVersion và thu hồi toàn bộ phiên refresh của tài khoản trong cùng giao dịch.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",
@@ -65,33 +65,6 @@ public class AdminAccountController {
     public ApiResponse<Void> createForceLogout(@PathVariable UUID id) {
         accountLogoutService.createForceLogout(id);
         return ApiResponse.success(null);
-    }
-
-    @GetMapping("/{id}/ForceLogout")
-    @Operation(summary = "Kiểm tra trạng thái force-logout", description = "Kiểm tra tài khoản có đang bị ép đăng xuất không (không consume flag, chỉ check).")
-    @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(
-            responseCode = "200",
-            description = "Trả về true nếu account đang bị force-logout, false nếu không"
-        ),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(
-            responseCode = "401",
-            description = "Chưa xác thực",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = UNAUTHORIZED_EXAMPLE))
-        ),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(
-            responseCode = "403",
-            description = "Không có quyền admin",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = FORBIDDEN_EXAMPLE))
-        ),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(
-            responseCode = "500",
-            description = "Lỗi hệ thống bất ngờ",
-            content = @Content(schema = @Schema(implementation = ApiResponse.class))
-        )
-    })
-    public ApiResponse<Boolean> getForceLogoutStatus(@PathVariable UUID id) {
-        return ApiResponse.success(accountLogoutService.isForceLoggedOut(id));
     }
 
     @PostMapping
