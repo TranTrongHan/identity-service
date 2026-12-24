@@ -11,16 +11,16 @@
 ## Lần theo code
 
 ```text
-JWT filter → AuthorizationFilter → MVC → @PreAuthorize
+Admin và ForceLogout → BearerTokenAuthenticationFilter → AuthorizationFilter → MVC → @PreAuthorize
 ```
 
-Chain hiện tắt Basic, form login và CSRF. Cấu hình này dựa trên cách truyền Bearer qua header. Khi thay đổi sang credential trình duyệt tự gửi, cần đánh giá lại CSRF. Xem [Spring Security CSRF](https://docs.spring.io/spring-security/reference/7.0/servlet/exploits/csrf.html).
+Ba chain đều dùng STATELESS và tắt CSRF. Cấu hình này dựa trên cách truyền Bearer qua header. Khi thay đổi sang credential trình duyệt tự gửi, cần đánh giá lại CSRF. Xem [Spring Security CSRF](https://docs.spring.io/spring-security/reference/7.0/servlet/exploits/csrf.html).
 
 ## Câu hỏi đào sâu
 
 **permitAll có bỏ qua filter không?**
 
-Không. Filter cũ dùng shouldNotFilter cho các endpoint nhất định. Kế hoạch mới tách một chain public không bật xác thực Bearer để refresh không bị access token hết hạn chặn trước.
+Không. Public dùng chain riêng với matcher theo method và path, bỏ qua Bearer khi login hoặc refresh. Chain cuối chỉ cho phép `GET /Identity/ForceLogout` khi đã xác thực và từ chối mọi request còn lại.
 
 ## Tự kiểm tra
 

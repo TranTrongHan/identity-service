@@ -6,7 +6,7 @@
 
 ## Trả lời trong 30 giây
 
-> Identity bind actor theo transaction để Hibernate còn đọc được khi flush. Setup dùng BOOTSTRAP, nghiệp vụ hệ thống dùng SYSTEM và login thành công dùng UUID. Nếu chưa bind, auditor tìm Authentication hợp lệ trong SecurityContext.
+> Identity bind actor theo transaction để Hibernate còn đọc được khi flush. Setup dùng BOOTSTRAP, nghiệp vụ hệ thống dùng SYSTEM và login thành công dùng UUID. Nếu chưa bind, auditor lấy `accountId` qua `CurrentUserProvider` từ JWT đã xác thực.
 
 ## Lần theo code
 

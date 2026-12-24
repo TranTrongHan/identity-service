@@ -1,111 +1,104 @@
 package com.luketran.identity.config;
 
-import com.luketran.identity.security.JwtAuthenticationFilter;
+import com.luketran.identity.repository.AppRepository;
+import com.luketran.identity.security.AppAuthenticationManagerResolver;
+import com.luketran.identity.security.AppJwtDecoderFactory;
+import org.hantran.boot.security.configurer.HantranSecurityConfigurer;
 import org.springframework.context.annotation.Bean;
-import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtIssuerAuthenticationManagerResolver;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
-/**
- * Spring Security configuration cho JWT stateless API.
- *
- * Giải thích từng cấu hình:
- * - csrf.disable()       → REST API không dùng cookie/session, CSRF không cần
- * - sessionCreationPolicy(STATELESS) → Không tạo HttpSession, mỗi request tự authenticate qua JWT
- * - formLogin.disable()  → Không cần form login HTML (API trả JSON)
- * - httpBasic.disable()  → Không dùng HTTP Basic Auth
- * - addFilterBefore(jwtFilter, ...) → Chèn JWT filter VÀO TRƯỚC UsernamePasswordAuthenticationFilter
- * - authorizeHttpRequests → Rules phân quyền theo URL
- * - exceptionHandling    → Trả JSON 401/403 thay vì redirect
- */
+import static org.springframework.http.HttpMethod.GET;
+import static org.springframework.http.HttpMethod.POST;
+
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
 
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    @Bean
+    @Order(1)
+    SecurityFilterChain publicChain(HttpSecurity http) throws Exception {
+        // Login and refresh authenticate their own credentials, even with a stale Bearer header.
+        return http.securityMatcher(publicEndpoints())
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .build();
+    }
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
-        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+    private RequestMatcher publicEndpoints() {
+        var path = PathPatternRequestMatcher.withDefaults();
+        return new OrRequestMatcher(
+                path.matcher(POST, "/Identity/Login/Password"),
+                path.matcher(POST, "/Identity/Login/Google/WithAccess"),
+                path.matcher(POST, "/Identity/Auth/Google"),
+                path.matcher(POST, "/Identity/RefreshToken"),
+                path.matcher(POST, "/Setup/Initialize"),
+                path.matcher(GET, "/swagger-ui.html"),
+                path.matcher(GET, "/swagger-ui/**"),
+                path.matcher(GET, "/v3/api-docs/**"),
+                path.matcher(GET, "/actuator/health"));
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        http
-            // === 1. Disable CSRF ===
-            // CSRF protection chỉ cần cho cookie-based auth (browser form submit).
-            // JWT Bearer token không bị CSRF attack vì browser không tự gắn vào request.
-            .csrf(csrf -> csrf.disable())
-
-            // === 2. Stateless session ===
-            // Không tạo HttpSession. Mỗi request phải mang JWT riêng.
-            // SecurityContextHolderFilter sẽ dùng NullSecurityContextRepository.
-            .sessionManagement(session -> session
-                .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-            )
-
-            // === 3. Disable form login & HTTP Basic ===
-            // Không cần vì API authenticate qua JWT trong Authorization header.
-            // Disable cũng loại bỏ DefaultLoginPageGeneratingFilter khỏi chain.
-            .formLogin(form -> form.disable())
-            .httpBasic(basic -> basic.disable())
-
-            // === 4. Chèn JWT filter vào Security Filter Chain ===
-            // Đặt TRƯỚC UsernamePasswordAuthenticationFilter (vị trí authentication).
-            // Khi JWT filter set Authentication vào SecurityContext,
-            // AuthorizationFilter phía sau sẽ thấy user đã authenticated.
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-
-            // === 5. URL-based authorization rules ===
-            .authorizeHttpRequests(auth -> auth
-                // Public: ai cũng truy cập được (không cần token)
-                .requestMatchers("/auth/**").permitAll()
-                .requestMatchers("/Identity/Login/**").permitAll()
-                .requestMatchers("/Identity/Auth/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/Setup/Initialize").permitAll()
-                .requestMatchers("/Identity/ResetPassword/**").denyAll()
-                .requestMatchers("/Identity/RefreshToken").permitAll()
-                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                .requestMatchers("/actuator/health").permitAll()
-                // Protected: tối thiểu phải có valid JWT
-                .anyRequest().authenticated()
-            )
-
-            // === 6. Custom exception handling ===
-            // Trả JSON response thay vì redirect tới login page.
-            .exceptionHandling(ex -> ex
-                // AuthenticationEntryPoint: khi request chưa authenticated (401)
-                .authenticationEntryPoint((request, response, authException) -> {
-                    response.setStatus(401);
-                    response.setContentType("application/json");
-                    response.setCharacterEncoding("UTF-8");
-                    response.getWriter().write(
-                        "{\"success\":false,\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"Authentication required\"}}"
-                    );
-                })
-                // AccessDeniedHandler: khi đã authenticated nhưng thiếu quyền (403)
-                .accessDeniedHandler((request, response, accessDeniedException) -> {
-                    response.setStatus(403);
-                    response.setContentType("application/json");
-                    response.setCharacterEncoding("UTF-8");
-                    response.getWriter().write(
-                        "{\"success\":false,\"error\":{\"code\":\"FORBIDDEN\",\"message\":\"Access denied\"}}"
-                    );
-                })
-            );
-
-        return http.build();
+    JwtDecoder identityDecoder(AppRepository repository, AppJwtDecoderFactory factory) {
+        // IDENTITY is created after startup. Resolve its current key on every admin request.
+        return token -> {
+            var app = repository.findByCodeAndDeletedAtIsNull("IDENTITY")
+                    .orElseThrow(() -> new BadJwtException("Invalid issuer"));
+            return factory.create(app).decode(token);
+        };
     }
 
     @Bean
-    public PasswordEncoder passwordEncoder() {
+    @Order(2)
+    SecurityFilterChain adminChain(HttpSecurity http, JwtDecoder identityDecoder,
+                                   JwtAuthenticationConverter converter, AuthenticationEntryPoint entryPoint,
+                                   AccessDeniedHandler deniedHandler) throws Exception {
+        var hantran = HantranSecurityConfigurer.jwt(identityDecoder, converter, entryPoint, deniedHandler);
+        return http.securityMatcher("/Admin/**", "/AppPermission/All", "/AppRole/All")
+                .csrf(AbstractHttpConfigurer::disable)
+                .with(hantran, Customizer.withDefaults())
+                .authorizeHttpRequests(auth -> auth.anyRequest().hasAuthority("admin"))
+                .build();
+    }
+
+    @Bean
+    @Order(3)
+    SecurityFilterChain forceLogoutChain(HttpSecurity http, AppAuthenticationManagerResolver appResolver,
+                                         AuthenticationEntryPoint entryPoint,
+                                         AccessDeniedHandler deniedHandler) throws Exception {
+        var resolver = new JwtIssuerAuthenticationManagerResolver(appResolver);
+        var hantran = HantranSecurityConfigurer.withResolver(resolver, entryPoint, deniedHandler);
+        return http.csrf(AbstractHttpConfigurer::disable)
+                .with(hantran, Customizer.withDefaults())
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(GET, "/Identity/ForceLogout").authenticated()
+                        .anyRequest().denyAll())
+                .build();
+    }
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 }

@@ -5,7 +5,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.luketran.identity.config.IdentityAuditor;
 import com.luketran.identity.helper.PasswordHelper;
 import com.luketran.identity.helper.RandomHelper;
-import com.luketran.identity.security.JwtAuthenticationFilter;
 import com.luketran.identity.service.GoogleOAuthClient;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -24,7 +23,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.data.domain.AuditorAware;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -41,6 +42,8 @@ import org.springframework.web.client.RestClient;
 
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -70,6 +73,7 @@ import static org.springframework.http.HttpMethod.*;
 class IdentityIntegrationTest {
     private static final String KEY = UUID.randomUUID().toString() + UUID.randomUUID();
     private static final String APPS = "/Admin/App";
+    private static final String FORCE_LOGOUT = "/Identity/ForceLogout";
     private static final String REFRESH = "/Identity/RefreshToken";
 
     @Autowired JdbcTemplate jdbc;
@@ -91,7 +95,7 @@ class IdentityIntegrationTest {
     }
 
     @Test
-    void registersHantranSecurityDefaultsAlongsideIdentityChain(@Autowired ApplicationContext context) {
+    void registersHantranSecurityDefaultsAlongsideIdentityChains(@Autowired ApplicationContext context) {
         assertThat(context.getBeansOfType(AuthenticationEntryPoint.class).values())
                 .singleElement().isInstanceOf(HantranAuthenticationEntryPoint.class);
         assertThat(context.getBeansOfType(AccessDeniedHandler.class).values())
@@ -102,12 +106,14 @@ class IdentityIntegrationTest {
     }
 
     @Test
-    void keepsOnlyIdentityChainWithItsExistingJwtFilter(@Autowired ApplicationContext context) {
+    void usesBearerOnlyOnAdminAndForceLogoutChains(@Autowired ApplicationContext context) {
         var chains = context.getBeansOfType(SecurityFilterChain.class);
-        assertThat(chains).containsOnlyKeys("securityFilterChain");
-        assertThat(chains.get("securityFilterChain").getFilters())
-                .containsOnlyOnce(context.getBean(JwtAuthenticationFilter.class))
-                .noneMatch(BearerTokenAuthenticationFilter.class::isInstance);
+        assertThat(chains).containsOnlyKeys("publicChain", "adminChain", "forceLogoutChain");
+        assertThat(chains.get("publicChain").getFilters()).noneMatch(BearerTokenAuthenticationFilter.class::isInstance);
+        for (String chain : List.of("adminChain", "forceLogoutChain")) {
+            assertThat(chains.get(chain).getFilters()).filteredOn(BearerTokenAuthenticationFilter.class::isInstance)
+                    .hasSize(1);
+        }
     }
 
     @BeforeAll
@@ -169,7 +175,7 @@ class IdentityIntegrationTest {
                     "simulate_failure", "insert into", "SQLException");
             int status = response.getStatusCode().value();
             var error = JsonPath.parse(response.getBody());
-            assertMvcError(error, status);
+            assertErrorEnvelope(error, status);
             assertError(error, status == 403 ? "ACCESS_DENIED" : "INTERNAL_ERROR");
         }
         return response.getStatusCode().value();
@@ -232,11 +238,18 @@ class IdentityIntegrationTest {
         assertHs512LoginToken(adminToken, identityKey, "IDENTITY");
 
         String sampleKey = RandomHelper.generateSecretKey(128);
-        createAppWithAdminAccess(adminToken, "HANTRAN_SAMPLE", sampleKey);
+        UUID sampleId = createAppWithAdminAccess(adminToken, "HANTRAN_SAMPLE", sampleKey);
+        jdbc.update("update app_access set scope = 'admin' where app_id = ?", sampleId);
         String sampleToken = request(POST, "/Identity/Login/Password", null, """
                 {"username":"itadmin","password":"test-password","appCode":"HANTRAN_SAMPLE"}
                 """, 200).read("$.data.accessToken");
         assertHs512LoginToken(sampleToken, sampleKey, "HANTRAN_SAMPLE");
+        assertThat(Jwts.parser().verifyWith(Keys.hmacShaKeyFor(sampleKey.getBytes(StandardCharsets.UTF_8)))
+                .build().parseSignedClaims(sampleToken).getPayload().get("scope")).isEqualTo("admin");
+        assertThat(request(GET, FORCE_LOGOUT, sampleToken, null, 200).read("$.data", Boolean.class)).isFalse();
+        for (String path : List.of(APPS + "/All", "/AppPermission/All", "/AppRole/All")) {
+            securityError(GET, path, sampleToken, null, 401);
+        }
     }
 
     @Test
@@ -544,8 +557,7 @@ class IdentityIntegrationTest {
     @Test
     void adminRequiresAdminAuthority() {
         String token = login("itreader", "test-password", 200).read("$.data.accessToken");
-        DocumentContext response = securityError(GET, APPS + "/All", token, null, 403);
-        assertThat(response.read("$.error.message", String.class)).isEqualTo("Access denied");
+        securityError(GET, APPS + "/All", token, null, 403);
     }
 
     @Test
@@ -576,6 +588,89 @@ class IdentityIntegrationTest {
         assertThat(error.jsonString()).doesNotContain("itadmin", "test-password");
     }
 
+    @Test
+    void expiredBearerIsIgnoredOnlyOnPublicLoginAndRefresh() {
+        String expired = signedAdminToken("IDENTITY", identityKey, -300);
+        securityError(GET, APPS + "/All", expired, null, 401);
+        securityError(GET, FORCE_LOGOUT, expired, null, 401);
+        String session = request(POST, "/Identity/Login/Password", expired, """
+                {"username":"itadmin","password":"test-password","appCode":"IDENTITY"}
+                """, 200).read("$.data.refreshToken");
+        String refreshed = request(POST, REFRESH, expired, """
+                {"refreshToken":"%s"}
+                """.formatted(session), 200).read("$.data.accessToken");
+        assertAdminToken(refreshed);
+    }
+
+    @Test
+    void rejectsInvalidSignaturesUnknownIssuersAndMissingBearer() {
+        String wrongKey = signedAdminToken("IDENTITY", KEY, 300);
+        securityError(GET, APPS + "/All", wrongKey, null, 401);
+        securityError(GET, FORCE_LOGOUT, wrongKey, null, 401);
+        securityError(GET, FORCE_LOGOUT, signedAdminToken("UNKNOWN", KEY, 300), null, 401);
+        securityError(GET, FORCE_LOGOUT, null, null, 401);
+    }
+
+    @Test
+    void deniesUnlistedPathsAndWrongMethodsEvenForAdmin() {
+        String token = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        securityError(GET, "/Identity/Login/Password", token, null, 403);
+        securityError(POST, FORCE_LOGOUT, token, null, 403);
+        securityError(GET, "/Internal/Unlisted", token, null, 403);
+    }
+
+    @Test
+    void adminReloadsIdentityKeyAndRequiresAnActiveIdentityApp() {
+        String path = APPS + "/All";
+        String oldToken = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        String rotated = RandomHelper.generateSecretKey(64);
+        try {
+            jdbc.update("update app set signing_key = ? where id = ?", rotated, appId);
+            securityError(GET, path, oldToken, null, 401);
+            String token = signedAdminToken("IDENTITY", rotated, 300);
+            request(GET, path, token, null, 200);
+            jdbc.update("update app set deleted_at = now() where id = ?", appId);
+            securityError(GET, path, token, null, 401);
+        } finally {
+            jdbc.update("update app set signing_key = ?, deleted_at = null where id = ?", identityKey, appId);
+        }
+    }
+
+    @Test
+    void forceLogoutReloadsAppAfterKeyRotationAndSoftDelete() {
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        String firstKey = RandomHelper.generateSecretKey(64);
+        UUID id = createAppWithAdminAccess(admin, "ROTATION", firstKey);
+        String first = signedAdminToken("ROTATION", firstKey, 300);
+        request(GET, FORCE_LOGOUT, first, null, 200);
+
+        String nextKey = RandomHelper.generateSecretKey(64);
+        jdbc.update("update app set signing_key = ? where id = ?", nextKey, id);
+        securityError(GET, FORCE_LOGOUT, first, null, 401);
+        String next = signedAdminToken("ROTATION", nextKey, 300);
+        request(GET, FORCE_LOGOUT, next, null, 200);
+        jdbc.update("update app set deleted_at = now() where id = ?", id);
+        securityError(GET, FORCE_LOGOUT, next, null, 401);
+    }
+
+    @Test
+    void forceLogoutChecksOnlyTheAccountInTheJwt() {
+        UUID id = UUID.randomUUID();
+        createUser(id, "itlogout", "reader");
+        String owner = login("itlogout", "test-password", 200).read("$.data.accessToken");
+        String admin = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        requestWithNullData(PUT, "/Admin/Account/" + id + "/ForceLogout", admin, null);
+        assertThat(request(GET, FORCE_LOGOUT, admin, null, 200).read("$.data", Boolean.class)).isFalse();
+        assertThat(request(GET, FORCE_LOGOUT, owner, null, 200).read("$.data", Boolean.class)).isTrue();
+    }
+
+    private String signedAdminToken(String issuer, String key, int expiresInSeconds) {
+        return Jwts.builder().issuer(issuer).claim("id", adminId.toString()).claim("scope", "admin")
+                .expiration(Date.from(Instant.now().plusSeconds(expiresInSeconds)))
+                .signWith(Keys.hmacShaKeyFor(key.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS512)
+                .compact();
+    }
+
     private List<String> appNames(String token, UUID id) {
         DocumentContext apps = request(GET, APPS + "/All", token, null, 200);
         assertThat(apps.jsonString()).doesNotContain("signingKey", "googleClientSecret", KEY);
@@ -599,27 +694,34 @@ class IdentityIntegrationTest {
         assertThat(envelope).as("%s %s", method, path).containsEntry("data", null);
     }
 
-    private DocumentContext exchange(HttpMethod method, String path, String token, String body, int status) {
+    private ResponseEntity<String> exchange(HttpMethod method, String path, String token, String body, int status) {
         var request = client.method(method).uri(path);
         if (token != null) request.headers(headers -> headers.setBearerAuth(token));
         if (body != null) request.contentType(MediaType.APPLICATION_JSON).body(body);
         var response = request.retrieve().toEntity(String.class);
         assertThat(response.getStatusCode().value()).as("%s %s", method, path).isEqualTo(status);
         assertThat(response.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_JSON)).isTrue();
-        return JsonPath.parse(response.getBody());
+        assertThat(response.getHeaders().getOrEmpty(HttpHeaders.SET_COOKIE))
+                .noneMatch(cookie -> cookie.startsWith("JSESSIONID="));
+        return response;
     }
 
-    // Spring Security still writes its own response until step 6.
-    private DocumentContext securityError(HttpMethod method, String path, String token, String body, int status) {
-        DocumentContext json = exchange(method, path, token, body, status);
-        Map<String, Object> envelope = json.json();
-        assertThat(envelope).doesNotContainKey("meta").containsEntry("success", false);
-        assertThat(json.read("$.error.code", String.class)).isEqualTo(status == 401 ? "UNAUTHORIZED" : "FORBIDDEN");
-        return json;
+    private void securityError(HttpMethod method, String path, String token, String body, int status) {
+        var response = exchange(method, path, token, body, status);
+        var challenge = response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE);
+        assertThat(challenge).startsWith("Bearer");
+        if (token == null) {
+            assertThat(challenge).doesNotContain("error=");
+        } else {
+            assertThat(challenge).contains(status == 403 ? "error=\"insufficient_scope\"" : "error=\"invalid_token\"");
+        }
+        DocumentContext json = JsonPath.parse(response.getBody());
+        assertErrorEnvelope(json, status);
+        assertError(json, status == 403 ? "FORBIDDEN" : token == null ? "UNAUTHORIZED" : "INVALID_TOKEN");
     }
 
     private DocumentContext request(HttpMethod method, String path, String token, String body, int status) {
-        DocumentContext json = exchange(method, path, token, body, status);
+        DocumentContext json = JsonPath.parse(exchange(method, path, token, body, status).getBody());
         Map<String, Object> envelope = json.json();
         if (status == 200) {
             assertThat(envelope).containsOnlyKeys("meta", "data");
@@ -630,7 +732,7 @@ class IdentityIntegrationTest {
             assertThat(json.read("$.meta.message", String.class)).isNotBlank();
             assertThat(json.read("$.meta.timestamp", String.class)).isNotBlank();
         } else {
-            assertMvcError(json, status);
+            assertErrorEnvelope(json, status);
         }
         return json;
     }
@@ -644,7 +746,7 @@ class IdentityIntegrationTest {
         assertThat(claims.getExpiration()).isNotNull();
     }
 
-    private void assertMvcError(DocumentContext response, int status) {
+    private void assertErrorEnvelope(DocumentContext response, int status) {
         Map<String, Object> envelope = response.json();
         assertThat(envelope).containsOnlyKeys("meta", "data");
         Map<String, Object> meta = response.read("$.meta");

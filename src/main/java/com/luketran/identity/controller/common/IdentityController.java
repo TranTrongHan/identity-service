@@ -15,9 +15,8 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.hantran.boot.security.currentuser.CurrentUserProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import response.ApiResponse;
 
@@ -30,6 +29,7 @@ import java.util.UUID;
 public class IdentityController {
     private final IdentityService identityService;
     private final AccountLogoutService accountLogoutService;
+    private final CurrentUserProvider currentUserProvider;
 
 
     @PostMapping("/Login/Password")
@@ -116,7 +116,7 @@ public class IdentityController {
             responseCode = "401",
             description = "Token không hợp lệ hoặc chưa đăng nhập",
             content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
+                    {"meta":{"success":false,"status":401,"code":"UNAUTHORIZED","message":"Authentication is required"},"data":null}
                     """))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -125,16 +125,10 @@ public class IdentityController {
             content = @Content(schema = @Schema(implementation = ApiResponse.class))
         )
     })
-    public ApiResponse<Boolean> forceLogout(){
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
-            throw new com.luketran.identity.exception.AuthenticationException("User not authenticated");
-        }
-        
-        // Trích xuất principal là Account ID (dạng String UUID) từ authentication object
-        UUID accountId = UUID.fromString((String) authentication.getPrincipal());
-        
-        return ApiResponse.success(accountLogoutService.checkForceLogout(accountId));
+    public ApiResponse<Boolean> forceLogout() {
+        var user = currentUserProvider.getCurrentUser().orElseThrow(() ->
+                new com.luketran.identity.exception.AuthenticationException("User not authenticated"));
+        return ApiResponse.success(accountLogoutService.checkForceLogout(UUID.fromString(user.accountId())));
     }
 
     @PostMapping("/Auth/Google")

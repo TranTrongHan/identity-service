@@ -1,15 +1,20 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Hoàn thành lab 6.3.2.1 trên nhánh `codex/simplify-identity-service`. Xem [mục lục ôn phỏng vấn](../src/main/java/com/luketran/identity/INTERVIEW.md).
+**Trạng thái** — Đã tích hợp Hantran Security đến bài 6.3.5.6 trên nhánh `codex/simplify-identity-service`. Tiếp theo là bước 7, Token Versioning cho Force Logout. Xem [mục lục ôn phỏng vấn](../src/main/java/com/luketran/identity/INTERVIEW.md).
 
 ## Tiến độ bước 6
 
 - [x] 6.1.3 — Starter cung cấp HantranSecurityConfigurer cho JWT với decoder cố định.
-- [x] 6.2.2 — Thêm Hantran Security cùng `hantran.version`. Giữ dependency Spring Security trực tiếp. Test xác nhận các bean Hantran và một chain duy nhất của Identity. Filter cũ cùng lambda 401/403 vẫn hoạt động.
+- [x] 6.2.2 — Thêm Hantran Security cùng `hantran.version`. Giữ dependency Spring Security trực tiếp. Đây là mốc trước khi thay filter ở bài 6.3.5.
 - [x] 6.3.1 — Chọn ba chain ở mức thiết kế. Public bỏ qua Bearer. Admin yêu cầu issuer IDENTITY và quyền admin. Chain cuối dùng resolver theo app được phép cho GET ForceLogout và áp dụng Default Deny.
 - [x] 6.3.2.1 — Test JJWT 0.12.6 và Nimbus kiểm tra 31, 32, 47, 48, 63, 64 và 128 byte, sai thuật toán, sai khóa và sai issuer. Login qua HTTP của IDENTITY và HANTRAN_SAMPLE trên DB tạm cho HS512. `./verify-identity.ps1` đạt 51/51, gồm 26 integration test. V1–V6 đã áp dụng trên PostgreSQL tạm.
 - Kiểm tra chỉ đọc trong lab thấy hai app trong DB cũ `identity` có khóa dài 128 byte UTF-8. DB đích `identity_v2` chưa tồn tại trên instance được kiểm tra lần này. Kết quả login dùng khóa thử nghiệm trên DB tạm. Không tự chạy baseline mới lên DB cũ.
-- [ ] 6.3.2.2 — Chuẩn hóa điều kiện khóa tối thiểu 64 byte UTF-8, ký HS512 tường minh và cập nhật test trước khi triển khai AppJwtDecoderFactory. Production hiện vẫn dùng `.signWith(key)`.
+- [x] 6.3.2.2 — `SigningKeyPolicy` kiểm tra tối thiểu 64 byte UTF-8 và `TokenServiceImpl` ký HS512 tường minh.
+- [x] 6.3.3–6.3.4 — `AppJwtDecoderFactory` kiểm tra chữ ký, issuer, `exp` bắt buộc, `nbf` nếu có và `id` dạng UUID. Dung sai mặc định 60 giây. Resolver tra App chưa bị xóa mỗi lần xác thực, không cache manager.
+- [x] 6.3.5.1–6.3.5.3 — Ba chain theo thứ tự Public, Admin, ForceLogout. Cài [Hantran Security có hai chế độ DSL](https://github.com/TranTrongHan/hantran-boot-starter/commit/82feb52de277da70e55bedabf990c63effa72275) bằng `mvn -pl hantran-boot-security -am install` từ repo Hantran trước khi build Identity với SNAPSHOT mới.
+- [x] 6.3.5.4–6.3.5.5 — ForceLogout và audit dùng `CurrentUserProvider`. Auditor ưu tiên actor của transaction. Đã gỡ filter cũ và bypass, dùng handler 401/403 của Hantran.
+- [x] 6.3.5.6 — `./verify-identity.ps1` đạt 93/93, gồm 34 integration test với HTTP thật và PostgreSQL tạm, Flyway V1–V6. Đã kiểm tra cả đổi khóa và soft delete trên hai chain bảo vệ.
+- [ ] Bước 7 — Thay cờ logout đọc một lần bằng phiên bản token của tài khoản. Kiểm tra refresh đồng thời với thu hồi và hai thiết bị trên hai App.
 
 ## Tiến độ bước 5
 
@@ -158,9 +163,9 @@ Mỗi app có khóa ký riêng. Xác minh chữ ký, issuer và hạn token theo
 | `/Admin/**`, `/AppPermission/All`, `/AppRole/All` | Yêu cầu `iss=IDENTITY` và quyền `admin`. Thiếu token, sai issuer, sai chữ ký hoặc hết hạn trả 401. Thiếu quyền trả 403. Giữ Bearer challenge và JSON chung. |
 | `/Identity/ForceLogout` | App được phép dùng JWT hợp lệ để kiểm tra trạng thái của chính tài khoản trong token. |
 
-**Bỏ qua Bearer trên endpoint công khai**, kể cả khi access token đã hết hạn. Đề xuất dùng `SecurityFilterChain` riêng không bật xử lý Bearer, khớp chính xác HTTP method và đường dẫn. Chỉ đặt `permitAll()` vẫn có thể khiến bộ lọc xác thực xử lý Bearer trước khi xét quyền. Không dùng Bearer đi kèm để xác định tài khoản hoặc người ghi audit cho refresh.
+**Bỏ qua Bearer trên endpoint công khai**, kể cả khi access token đã hết hạn. Identity dùng `SecurityFilterChain` riêng không bật xử lý Bearer, khớp chính xác HTTP method và đường dẫn. Chỉ đặt `permitAll()` vẫn có thể khiến bộ lọc xác thực xử lý Bearer trước khi xét quyền. Không dùng Bearer đi kèm để xác định tài khoản hoặc người ghi audit cho refresh.
 
-Rà soát các route công khai cho Google. Giữ khóa reset mật khẩu công khai theo quyết định bước 4. Không mở theo wildcard `/Identity/**`. Chain bảo vệ dùng Resource Server và handler của Hantran. Đề xuất tra khóa theo app đã đăng ký khi xác minh JWT để hỗ trợ database trống. Từ chối issuer lạ và mọi truy cập quản trị khi chưa có app hợp lệ.
+Public chỉ mở các POST đăng nhập, Google, refresh và Setup cùng các GET Swagger, API docs và health đã khai báo. Reset mật khẩu công khai vẫn bị khóa. Admin tra khóa của IDENTITY khi có Bearer để cho phép khởi động với database trống. Chain cuối chỉ cho phép `GET /Identity/ForceLogout` sau xác thực và từ chối các đường dẫn còn lại.
 
 ## 5. Force Logout trên mọi ứng dụng và thiết bị
 
@@ -191,9 +196,11 @@ Mỗi giai đoạn có một commit riêng sau khi kiểm chứng. Chạy `.\ver
 - [x] Setup từ chối khi tắt, thiếu mã, sai mã hoặc hết hạn. Hai request đồng thời chỉ một thành công. Lỗi khi cấp quyền phải rollback cả App và Account. Kiểm tra tự khóa sau restart và sau khi xóa admin.
 - [x] Không có `/Setup/Initialize` trong `paths` của `/v3/api-docs` và Swagger UI kể cả khi bật Setup trước lần khởi tạo đầu tiên.
 - [x] Kiểm tra JSON `meta/data` cho thành công và lỗi MVC 400, 401, 403, 404, 500.
-- [ ] Kiểm tra JSON `meta/data` cho 401, 403 từ Spring Security và Bearer challenge ở các API được bảo vệ.
-- [ ] Với cả ba nhóm API quản trị ở mục 4, admin IDENTITY hợp lệ được phép truy cập. Thiếu token, sai issuer, sai chữ ký hoặc hết hạn trả 401. Đúng issuer nhưng thiếu quyền trả 403.
-- [ ] Refresh thành công với phiên hợp lệ dù Bearer hết hạn. Phiên bị thu hồi phải bị từ chối dù Bearer còn hạn. Bearer không thay thế mật khẩu hay mã Setup.
+- [x] Kiểm tra JSON `meta/data` cho 401, 403 từ Spring Security và Bearer challenge ở các API được bảo vệ.
+- [x] Cả ba nhóm quản trị từ chối token HANTRAN_SAMPLE có scope admin với 401. Đã kiểm tra thiếu token, sai chữ ký, hết hạn vượt dung sai và thiếu quyền trên `/Admin/App/All`.
+- [ ] Lặp lại đầy đủ các ca lỗi trên hai endpoint `/AppPermission/All` và `/AppRole/All`.
+- [x] Login và refresh thành công với thông tin hợp lệ dù Bearer hết hạn. Refresh ghi audit theo chủ phiên.
+- [ ] Kiểm tra phiên bị thu hồi khi Bearer còn hạn và xác nhận Bearer không thay thế mật khẩu hay mã Setup.
 - [ ] Dùng hai app trên hai thiết bị của cùng tài khoản. Sau Force Logout, cả hai refresh token cũ bị từ chối. Thiết bị A nhận `true` rồi đăng nhập lại và nhận `false` với JWT mới. Thiết bị B dùng JWT cũ còn hạn vẫn nhận `true`.
 - [ ] Lặp lại Force Logout, kiểm tra tài khoản khác không bị ảnh hưởng. Khi refresh chạy đồng thời với thu hồi, phiên cũ không nhận được token mang phiên bản mới.
 - [ ] Khi Identity dừng, Sample API vẫn xác minh cục bộ được JWT hợp lệ còn hạn và từ chối JWT hết hạn. Ghi rõ giới hạn thu hồi ở mục 5 trong hướng dẫn tích hợp.

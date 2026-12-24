@@ -29,6 +29,12 @@ import java.util.UUID;
 @PreAuthorize("hasAuthority('admin')")
 @Tag(name = "Admin - Tài khoản", description = "API quản trị tài khoản (yêu cầu quyền admin)")
 public class AdminAccountController {
+    private static final String UNAUTHORIZED_EXAMPLE = """
+            {"meta":{"success":false,"status":401,"code":"UNAUTHORIZED","message":"Authentication is required"},"data":null}
+            """;
+    private static final String FORBIDDEN_EXAMPLE = """
+            {"meta":{"success":false,"status":403,"code":"FORBIDDEN","message":"You do not have permission to access this resource"},"data":null}
+            """;
 
     private final AccountLogoutService accountLogoutService;
     private final AccountService accountService;
@@ -43,16 +49,12 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = UNAUTHORIZED_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = FORBIDDEN_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
@@ -75,16 +77,12 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = UNAUTHORIZED_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = FORBIDDEN_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
@@ -111,16 +109,12 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = UNAUTHORIZED_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = FORBIDDEN_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
@@ -147,16 +141,12 @@ public class AdminAccountController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
             description = "Chưa xác thực",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = UNAUTHORIZED_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "403",
             description = "Không có quyền admin",
-            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
-                    {"success":false,"error":{"code":"FORBIDDEN","message":"Access denied"}}
-                    """))
+            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = FORBIDDEN_EXAMPLE))
         ),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "404",

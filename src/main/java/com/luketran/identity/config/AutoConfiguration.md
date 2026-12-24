@@ -2,7 +2,7 @@
 
 [Mục lục ôn phỏng vấn](../INTERVIEW.md) · [SecurityConfig.java](SecurityConfig.java)
 
-**Tình huống** — Vì sao đã thêm Hantran Security mà lỗi 401 vẫn dùng JSON cũ?
+**Tình huống** — Vì sao Identity tự khai báo ba chain mà vẫn dùng được handler của Hantran?
 
 ## Trả lời trong 30 giây
 
@@ -11,10 +11,10 @@
 ## Lần theo code
 
 ```text
-ApplicationContext có handler Hantran → chain Identity vẫn gọi lambda cũ
+Handler Hantran → HantranSecurityConfigurer → adminChain và forceLogoutChain
 ```
 
-Đăng ký bean và nối bean vào filter là hai bước. Identity đang dùng JwtAuthenticationFilter. Class BearerTokenAuthenticationFilter có trên classpath nhưng chưa tham gia chain.
+Hai chain bảo vệ API đều dùng `BearerTokenAuthenticationFilter`. Public bỏ qua Bearer.
 
 ## Câu hỏi đào sâu
 
@@ -24,4 +24,4 @@ Khi consumer tự tạo chain, các method tạo bean còn lại trong configura
 
 ## Tự kiểm tra
 
-Xem `registersHantranSecurityDefaultsAlongsideIdentityChain` và `keepsOnlyIdentityChainWithItsExistingJwtFilter`. Một test kiểm tra bean, một test kiểm tra filter thực sự được dùng.
+Xem `registersHantranSecurityDefaultsAlongsideIdentityChains` và `usesBearerOnlyOnAdminAndForceLogoutChains`. Một test kiểm tra bean, một test kiểm tra filter thực sự được dùng.

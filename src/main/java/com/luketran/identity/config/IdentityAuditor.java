@@ -1,8 +1,8 @@
 package com.luketran.identity.config;
 
+import lombok.RequiredArgsConstructor;
+import org.hantran.boot.security.currentuser.CurrentUserProvider;
 import org.springframework.data.domain.AuditorAware;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -10,7 +10,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Component
+@RequiredArgsConstructor
 public class IdentityAuditor implements AuditorAware<String> {
+    private final CurrentUserProvider currentUserProvider;
+
     private static final class TransactionActor {
         private String value;
     }
@@ -43,11 +46,7 @@ public class IdentityAuditor implements AuditorAware<String> {
         if (TransactionSynchronizationManager.getResource(IdentityAuditor.class) instanceof TransactionActor current) {
             return Optional.of(current.value);
         }
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()
-                || authentication instanceof AnonymousAuthenticationToken) {
-            return Optional.empty();
-        }
-        return Optional.of(UUID.fromString(authentication.getName()).toString());
+        return currentUserProvider.getCurrentUser()
+                .map(user -> UUID.fromString(user.accountId()).toString());
     }
 }

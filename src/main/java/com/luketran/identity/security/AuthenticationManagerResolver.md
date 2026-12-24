@@ -1,6 +1,6 @@
 # Multi-tenancy và ba SecurityFilterChain
 
-[Mục lục ôn phỏng vấn](../INTERVIEW.md) · [JwtAuthenticationFilter.java](JwtAuthenticationFilter.java)
+[Mục lục ôn phỏng vấn](../INTERVIEW.md) · [AppAuthenticationManagerResolver.java](AppAuthenticationManagerResolver.java)
 
 **Tình huống** — Một JWT của Sample có thể dùng trên ForceLogout nhưng bị từ chối ở Admin vì sao?
 
@@ -15,7 +15,7 @@ FilterChainProxy → chọn chain → resolve(request) → authenticate(token)
 Manager trung gian → resolve(issuer) → manager của app → JWT validator
 ```
 
-Mốc 6.3 là thiết kế. App code và khóa HMAC trong PostgreSQL cần nguồn manager riêng. Factory discovery theo issuer URL không khớp mô hình này. Xem [Spring Security Multi-tenancy](https://docs.spring.io/spring-security/reference/7.0/servlet/oauth2/resource-server/multitenancy.html).
+Identity dùng `JwtIssuerAuthenticationManagerResolver` để chuyển từ HTTP request sang issuer. App code và khóa HMAC trong PostgreSQL cần nguồn manager riêng. Factory discovery theo issuer URL không khớp mô hình này. Xem [Spring Security Multi-tenancy](https://docs.spring.io/spring-security/reference/7.0/servlet/oauth2/resource-server/multitenancy.html).
 
 ## Câu hỏi đào sâu
 
