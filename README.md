@@ -1,128 +1,101 @@
 # Identity Service
 
-A **Identity & Access Management (IAM)** microservice built with Java Spring Boot, implementing a flexible RBAC system extended with dynamic scope-based permission overrides.
+Identity Service manages accounts, application access, and role-based permissions. It issues JWTs for multiple applications. Each application has its own issuer, signing key, roles, and permissions.
 
----
-
-## Key Features
-
-- **Multi-tenant Identity** — one service manages auth for multiple applications (POS, CRM, HRM...), each with isolated signing keys, roles, and permissions
-- **Extended RBAC with Scope Override** — per-account `+/-` scope allows adding or removing permissions without creating new roles
-- **Parent-Child Permission Hierarchy** — assign a parent permission, automatically grant all children (transitive expansion)
-- **Dynamic JWT Signing Keys** — per-app HMAC-SHA256 keys; token from App A cannot be used in App B
-- **Revocable Refresh Tokens** — refresh token = server-side session UUID (not JWT), enabling force-logout and instant revocation
-- **Force Logout** — a single transaction increments `account.token_version` and revokes all refresh sessions. A locally verified access token can still work until expiry plus clock skew. See [the integration notes](docs/REFACTOR_DECISIONS.md#5-force-logout-trên-mọi-ứng-dụng-và-thiết-bị).
-- **Brute Force Protection** — progressive lockout with configurable thresholds
-- **Database Migrations** — versioned schema with Flyway
-
----
-
-## Tech Stack
-
-| Concern | Technology |
-|---------|-----------|
-| Framework | Spring Boot 4.0.9 (Java 21) |
-| Security | Spring Security 7 + JJWT 0.12.6 (HMAC-SHA256) |
-| Database | PostgreSQL |
-| ORM | Spring Data JPA / Hibernate |
-| Migration | Flyway |
-| Validation | Jakarta Bean Validation |
-| API Docs | SpringDoc OpenAPI 3.0.3 (Swagger UI) |
-| Build | Maven (single module) |
-
----
+[Quick start](#quick-start) · [Hantran integration](#hantran-integration) · [API](#api) · [Session revocation](#session-revocation) · [Testing](#testing)
 
 ## Architecture
 
-A single Maven project builds the executable Spring Boot JAR. Spring Boot discovers components, entities and repositories below `com.luketran.identity.IdentityApplication`'s package.
+A single Maven module builds an executable Spring Boot JAR. Controllers handle HTTP requests, services manage transactions, and repositories access PostgreSQL. Services map entities to response DTOs so that internal fields such as signing keys stay out of API responses.
 
-For App management, `AdminAppController` calls `AppService`. Its implementation owns the transaction and uses `AppRepository` directly. The controller returns DTOs to keep signing keys and OAuth secrets out of the response.
+| Area | Implementation |
+| --- | --- |
+| HTTP API | Java 21, Spring Boot 4.0.9, Spring MVC, Jakarta Validation, Springdoc OpenAPI 3.0.3 |
+| Authentication | Spring Security 7, OAuth2 Resource Server, JJWT 0.12.6 for HS512 signing, Nimbus for JWT verification |
+| Persistence | PostgreSQL, Spring Data JPA, Hibernate schema validation, [Flyway migrations V1–V7](src/main/resources/db/migration) |
+| Testing | JUnit, Spring Boot Test, HTTP requests on a random port, temporary PostgreSQL clusters |
 
-## Project Structure
+## Quick start
 
-```text
-identity-service/
-+-- pom.xml
-+-- src/main/java/com/luketran/identity/
-|   +-- IdentityApplication.java
-|   +-- controller/         # Admin and common endpoints
-|   +-- service/            # Interfaces and impl/ implementations
-|   +-- repository/         # Spring Data JPA repositories
-|   +-- entity/             # JPA entities using Hantran BaseEntity
-|   +-- dto/                # Request and response types
-|   +-- config/
-|   +-- security/
-|   +-- exception/
-|   +-- client/
-|   +-- converter/
-|   +-- enums/
-|   +-- helper/
-+-- src/main/resources/
-|   +-- application.yaml
-|   +-- db/migration/       # Flyway V1-V7
-+-- src/test/java/
-+-- verify-identity.ps1
-+-- docs/
+Install JDK 21, Maven 3.9+, and PostgreSQL. Check out [Hantran Boot Starter](https://github.com/TranTrongHan/hantran-boot-starter) alongside this repository. The version documented here is on the `codex/simplify-identity-service` branch. Run the following commands from the Identity repository root in PowerShell. Skip `createdb` if you already have an `identity_v2` database with the current Flyway baseline.
+
+**Database compatibility** — Keep the legacy `identity` database separate. Its migration history differs from the current baseline. Flyway and Hibernate share the application datasource. The database user needs permission to create tables in the target schema.
+
+```powershell
+mvn -f ../hantran-boot-starter/pom.xml -pl "hantran-boot-data,hantran-boot-starter-web,hantran-boot-security" -am install
+createdb -h 127.0.0.1 -U postgres identity_v2
+$db = Get-Credential -Message 'PostgreSQL identity_v2'
+$env:SPRING_DATASOURCE_USERNAME = $db.UserName
+$env:SPRING_DATASOURCE_PASSWORD = $db.GetNetworkCredential().Password
+$env:SERVER_ADDRESS = '127.0.0.1'
 ```
 
-Business entities use Spring Data repositories. Setup locks its singleton row with JdbcTemplate inside the JPA transaction. Services map results to response DTOs inside the transaction when they need related data. See the [migration plan](docs/REFACTOR_DECISIONS.md).
+The default database is `identity_v2` at `127.0.0.1:5432`. Set `SPRING_DATASOURCE_URL` to override it. For an existing installation, run `mvn spring-boot:run` and open [Swagger UI](http://localhost:8080/swagger-ui/index.html). For a fresh database, configure the first administrator before starting the service.
 
----
+### First administrator
 
-## Database Schema
+Setup is disabled by default and hidden from OpenAPI. In PowerShell 7.1 or later, enter a temporary secret generated by a password manager and set a short expiration window.
 
-The [Flyway baseline](src/main/resources/db/migration) targets a fresh PostgreSQL database. Eleven UUID entities extend Hantran `BaseEntity` with creation, update and soft deletion timestamps. Setting keeps its string key. The diagram shows selected columns. See the migrations for audit columns, OAuth state, password resets and the Setup lock.
-
-```
-account                    account_auth              account_session
-+------------------+       +------------------+      +------------------+
-| id (UUID, PK)    |--1:N--| id (UUID, PK)    |     | id (UUID, PK)    |
-| name             |       | account_id (FK)  |     | account_id (FK)  |
-| avatar_url       |       | field_type (INT) |     | app_id (FK)      |
-| secret_key       |       | field_value      |     | expired_at       |
-| password         |       | created_at       |     | created_at       |
-| token_version    |
-| wrong_login_count|       +------------------+      +------------------+
-| access_denied_until|
-| created_at       |
-| deleted_at       |
-+------------------+
-
-app
-+------------------+
-| id (UUID, PK)    |      app_access
-| code (UNIQUE)    |      +------------------+
-| name             |      | id (UUID, PK)    |
-| description      |      | account_id (FK)  |
-| signing_key(128) |      | app_id (FK)      |
-| token_lifetime   |      | role_id (FK)     |
-| session_lifetime |      | scope (TEXT)     |
-| created_at       |      | created_at       |
-| deleted_at       |      | deleted_at       |
-+------------------+      +------------------+
-
-app_role                   app_permission             app_role_permission
-+------------------+       +------------------+       +------------------+
-| id (UUID, PK)    |       | id (UUID, PK)    |       | id (UUID, PK)    |
-| app_id (FK)      |       | app_id (FK)      |       | app_id (FK)      |
-|                  |       |                  |       | role_id (FK)     |
-| code             |       | code             |       | permission_id(FK)|
-| name             |       | name             |       +------------------+
-| created_at       |       | group_name       |
-| deleted_at       |       | description      |       setting
-+------------------+       | include_codes(J) |       +------------------+
-                           | created_at       |       | code (PK)        |
-                           | deleted_at       |       | value            |
-                           +------------------+       | description      |
-                                                      +------------------+
+```powershell
+$env:IDENTITY_SETUP_ENABLED = 'true'
+$env:IDENTITY_SETUP_SECRET = Read-Host 'Enter a freshly generated setup secret' -MaskInput
+$env:IDENTITY_SETUP_EXPIRES_AT = [DateTime]::UtcNow.AddMinutes(10).ToString("o")
 ```
 
----
+Start the service with `mvn spring-boot:run`. Send `POST /Setup/Initialize` over loopback or HTTPS. Pass the generated secret in `X-Setup-Secret` and include `username`, `email`, and `password` in the JSON body. The password must contain at least 12 characters and fit within 57 UTF-8 bytes.
 
-## HTTP responses
+Setup locks the singleton `setup_state` row inside a transaction. Only one request can initialize the administrator. Success returns HTTP 204 with an empty body. Subsequent attempts return 403. Remove the three setup variables and restart the service.
 
-Hantran Web wraps MVC responses in `meta` and `data`. Successful Setup returns an empty 204.
-For example, sending only a password to `POST /Identity/Login/Password` returns HTTP 400.
+Sign in through `POST /Identity/Login/Password` using the administrator credentials and `appCode` set to `IDENTITY`. Use `data.accessToken` as the bearer token for administrative requests.
+
+## Hantran integration
+
+The [POM](pom.xml) declares four direct dependencies under `org.hantran` at version `1.0-SNAPSHOT`. The [quick start](#quick-start) installs them in your local Maven repository.
+
+| Module | How Identity uses it |
+| --- | --- |
+| `hantran-boot-core` | [IdentityController](src/main/java/com/luketran/identity/controller/common/IdentityController.java) returns `ApiResponse<T>`. [IdentityErrorCode](src/main/java/com/luketran/identity/exception/IdentityErrorCode.java) defines stable application error codes. |
+| `hantran-boot-starter-web` | Maps MVC validation errors and `BaseException` subclasses to HTTP responses. Jackson omits null `meta.status` and `meta.traceId` fields. |
+| `hantran-boot-data` | [Account](src/main/java/com/luketran/identity/entity/Account.java) extends `BaseEntity` for UUIDs and audit fields. Identity supplies the user or system actor for each transaction. |
+| `hantran-boot-security` | [SecurityConfig](src/main/java/com/luketran/identity/config/SecurityConfig.java) reuses the JWT configurer, authority converter, and bearer error handlers across custom filter chains. |
+
+The login controller wraps the service result with Core's success factory.
+
+```java
+// IdentityController.loginByPassword
+return ApiResponse.success(identityService.loginByPassword(request));
+```
+
+For a missing resource, [ResourceNotFoundException](src/main/java/com/luketran/identity/exception/ResourceNotFoundException.java) passes an application error code and HTTP status to the Core exception constructor.
+
+```java
+// ResourceNotFoundException extends BaseException
+super(IdentityErrorCode.RESOURCE_NOT_FOUND.withMessage(message), 404);
+```
+
+The MVC exception handler and the security filters both write the same `meta/data` response structure. Clients can branch on `meta.code` and read tokens from `data.accessToken` and `data.refreshToken`.
+
+## API
+
+Spring Security selects the first matching filter chain.
+
+| Chain | Routes | Policy |
+| --- | --- | --- |
+| Public | Password and Google login, refresh, setup, documentation and health routes | Each operation validates its own inputs. An expired bearer token does not block refresh. |
+| Admin | `/Admin/**`, `/AppRole/All`, `/AppPermission/All` | Requires issuer `IDENTITY` and authority `admin`. A different issuer returns 401. A valid Identity token without admin access returns 403. |
+| Force logout | `GET /Identity/ForceLogout` | Resolves the active application by issuer and verifies its JWT. The chain denies all remaining routes. |
+
+See the [OpenAPI document](http://localhost:8080/v3/api-docs) for request schemas. Password reset is restricted to administrators.
+
+| Operation | Endpoint |
+| --- | --- |
+| Sign in | `POST /Identity/Login/Password` |
+| Start and complete Google login | `POST /Identity/Auth/Google`, `POST /Identity/Login/Google/WithAccess` |
+| Refresh a session | `POST /Identity/RefreshToken` |
+| Create an account or reset its password | `POST /Admin/Account`, `PUT /Admin/Account/{id}/Password` |
+| Revoke all sessions | `PUT /Admin/Account/{id}/ForceLogout` |
+
+Invalid credentials return 401 `AUTHENTICATION_FAILED`. Bearer authentication and authorization failures include a `WWW-Authenticate` header. Validation errors return field details, as in this example of a missing username.
 
 ```json
 {
@@ -137,144 +110,36 @@ For example, sending only a password to `POST /Identity/Login/Password` returns 
 }
 ```
 
-Business errors carry a code in `meta.code` and `data: null`. For example, invalid credentials return 401 `AUTHENTICATION_FAILED`. Security filter responses still use `success` and `error` for missing credentials (401) and insufficient permissions (403) until step 6.
+### Application permissions
 
-## API Endpoints (Implemented)
+To grant the Sample API access to `greeting.read`, create the `HANTRAN_SAMPLE` application, register the permission through `POST /Admin/AppPermission/Setup`, grant access through `POST /Admin/AppAccess`, and set the scope through `PUT /Admin/AppAccess/{id}`. [ScopeHelper](src/main/java/com/luketran/identity/helper/ScopeHelper.java) filters out unregistered dotted permission codes. Check the scope on a newly issued token.
 
-### Public (no auth required)
+The service combines role permissions with explicit grants, expands included permissions, then applies exclusions. For example, a role grants `order.create` and `order.delete`, and `order.create` includes `order.view`. The override `+export.data -order.delete` produces `order.create`, `order.view`, and `export.data`.
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/Identity/Login/Password` | Login with username + password |
-| POST | `/Identity/RefreshToken` | Refresh access token using session UUID |
+## Session revocation
 
-### Authenticated (Bearer token required)
+[Force logout](src/main/java/com/luketran/identity/service/impl/AccountLogoutServiceImpl.java) locks the account row, increments `tokenVersion`, and deletes all refresh sessions in one transaction. Each successful PUT increments the version. [Refresh](src/main/java/com/luketran/identity/service/impl/IdentityServiceImpl.java) acquires the same lock and rechecks the session and its expiration. PostgreSQL permits one active session per account and application.
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/Identity/ForceLogout` | Compare the JWT `tokenVersion` with the account version on every check |
+| Request after revocation | Expected result |
+| --- | --- |
+| Check an unexpired old JWT | 200 with `data: true`, even after another device signs back in |
+| Refresh the revoked session | 401 `SESSION_INVALID` |
+| Check a newly issued JWT | 200 with `data: false` |
+| Call Sample with an old JWT and the required scope | May return 200 until expiration plus clock skew |
 
-### Admin (requires `admin` scope)
+**Upgrade notes** — V7 drops `account_logout`. Both protected chains require the `tokenVersion` claim. The administrative GET for ForceLogout has been removed. Account details omit `sessions[].id` because the session UUID is a refresh credential.
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/Admin/Account` | Create new account |
-| GET | `/Admin/Account` | List accounts (paginated, filterable) |
-| GET | `/Admin/Account/{id}` | Get account detail with relations |
-| PUT | `/Admin/Account/{id}/Password` | Set/reset password |
-| DELETE | `/Admin/Account/{id}` | Soft-delete account |
-| PUT | `/Admin/Account/{id}/ForceLogout` | Force logout account |
-| POST | `/Admin/App` | Create new App |
-| GET | `/Admin/App/All` | List all apps |
-| PUT | `/Admin/App/{id}` | Update App |
-| DELETE | `/Admin/App/{id}` | Soft-delete App |
-| POST | `/Admin/AppRole` | Create role |
-| GET | `/Admin/AppRole/All` | List all roles |
-| PUT | `/Admin/AppRole/{id}` | Update role |
-| PUT | `/Admin/AppRole/{id}/Permission` | Set permissions for role |
-| DELETE | `/Admin/AppRole/{id}` | Soft-delete role |
-| POST | `/Admin/AppPermission/Setup` | Bulk setup permissions (declarative sync) |
-| GET | `/Admin/AppPermission/All` | List all permissions by app |
-| DELETE | `/Admin/AppPermission/{id}` | Soft-delete permission |
-| POST | `/Admin/AppAccess` | Grant account access to app |
-| PUT | `/Admin/AppAccess/{id}` | Update access (role/scope) |
-| GET | `/Admin/AppAccess/{appCode}/{accountId}` | Get access by app + account |
-| DELETE | `/Admin/AppAccess/{id}` | Soft-delete access |
-| GET | `/AppRole/All` | List all roles |
-| GET | `/AppPermission/All` | List all permissions by app |
-
-See [docs/API_IMPLEMENTATION_CHECKLIST.md](docs/API_IMPLEMENTATION_CHECKLIST.md) for full planned API list.
-
----
-
-## Core Algorithm: Scope Resolution
-
-The scope mechanism extends standard RBAC to support per-account permission overrides:
-
-```
-Input:  AppAccess { role: "manager", scope: "+export.data -order.delete" }
-        Role "manager" permissions: [order.create, order.view, order.delete, order.report]
-        Permission "order.create" includes: [order.view]
-
-Algorithm:
-  1. Get role permissions -> {order.create, order.view, order.delete, order.report}
-  2. Parse scope string -> positive: {export.data}, negative: {order.delete}
-  3. Merge: role_perms + positive = {order.create, order.view, order.delete, order.report, export.data}
-  4. Expand parent->children (transitive): order.create -> adds order.view (already present)
-  5. Apply negatives: remove order.delete
-
-Output: "order.create order.view order.report export.data"
-```
-
----
-
-## How to Run
-
-### Prerequisites
-- Java 21+
-- PostgreSQL
-- Maven 3.9+
-
-### Quick Start
-
-Use a **new** PostgreSQL database named `identity_v2` on localhost port 5432. Leave the legacy `identity` database untouched. For a fresh installation, run `createdb -h 127.0.0.1 -U postgres identity_v2` once. Set `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` for that database. Flyway shares the application datasource. Clear any separate Flyway overrides before startup.
-
-Install the sibling starter once, then start Identity from the repository root.
+## Testing
 
 ```powershell
-mvn -f ../hantran-boot-starter/pom.xml -pl "hantran-boot-data,hantran-boot-starter-web,hantran-boot-security" -am install
-mvn spring-boot:run
-```
-
-### First administrator
-
-Setup is disabled by default and excluded from OpenAPI. On an uninitialized database, set these environment variables in the server process before startup.
-
-| Variable | Value |
-| --- | --- |
-| `IDENTITY_SETUP_ENABLED` | `true` |
-| `IDENTITY_SETUP_SECRET` | A random secret generated locally, for example 32 random bytes encoded as Base64 |
-| `IDENTITY_SETUP_EXPIRES_AT` | A short UTC deadline, for example the output of `[DateTime]::UtcNow.AddMinutes(10).ToString("o")` |
-
-Send `POST /Setup/Initialize` over loopback or HTTPS with header `X-Setup-Secret` and JSON fields `username`, `email`, and `password`. Use at least 12 characters and at most 57 UTF-8 bytes for the password. BCrypt also receives a 15-byte per-account secret. A successful request returns 204 with an empty body. Subsequent requests return 403 even after restart. Remove the Setup variables and restart. Log in at `POST /Identity/Login/Password` with the same username and password and `appCode` set to `IDENTITY`.
-
-Public password reset is disabled pending email verification. Administrators can still use `PUT /Admin/Account/{id}/Password`. Keep this development build local until issuer checks for administrative routes are implemented in step 6.
-
-### Access
-- API: http://localhost:8080
-- Swagger UI: http://localhost:8080/swagger-ui/index.html
-
-### Build Commands
-
-```bash
-mvn clean package -DskipTests
+./verify-identity.ps1
 java -jar target/identity-service-0.0.1-SNAPSHOT.jar
-mvn dependency:tree
 ```
 
-On Windows, run `./verify-identity.ps1` in PowerShell for the full build and HTTP integration tests. The script creates a temporary PostgreSQL cluster, runs `mvn clean verify`, then stops and removes the cluster. Use `-PgBin` to override the PostgreSQL 18 binary directory.
+On Windows, the verification script starts a temporary PostgreSQL 18 cluster, runs `mvn clean verify`, and shuts down the cluster. Use `-PgBin` to specify a different PostgreSQL binary directory. The second command runs the resulting JAR against the datasource configured in the quick start.
 
+The step 7 acceptance run passed **110 tests**, including 47 [HTTP integration tests](src/test/java/com/luketran/identity/IdentityIntegrationTest.java). A separate HTTP exercise verified that Sample accepted a valid JWT while Identity was offline and rejected the same token after expiration and clock skew. See the [acceptance record](docs/REFACTOR_DECISIONS.md).
 
----
+## Author
 
-## Design Decisions
-
-| Decision | Rationale |
-|----------|-----------|
-| **Scope override instead of more roles** | Avoids role explosion in systems with 100+ permissions |
-| **Dynamic per-app signing key** | Security isolation between tenants. Key rotation per-app. |
-| **Refresh token = session UUID (not JWT)** | Server-side revocation. Force-logout deletes session instantly. |
-| **Password hash with per-account secret key** | Extra entropy beyond BCrypt salt. Secret key stored alongside account. |
-| **Package by layer** | Controllers handle HTTP, services manage transactions and repositories handle persistence. |
-| **Flyway over Hibernate ddl-auto** | Production-safe. Versioned, reviewable migrations. |
-| **Soft-delete pattern** | Set `deleted_at` timestamp instead of hard delete. Recoverable. |
-
----
-
-## Project Goals
-
-This project aims to implement a full-featured IAM service. Progress is tracked in [docs/API_IMPLEMENTATION_CHECKLIST.md](docs/API_IMPLEMENTATION_CHECKLIST.md), organized by priority:
-
-- **Level 1 (Core):** Account CRUD, password management, force-logout
-- **Level 2 (RBAC Admin):** App, AppRole, AppPermission, AppAccess management
-- **Level 3 (Advanced):** OAuth login, reset password, site management
+[TranTrongHan](https://github.com/TranTrongHan) · [hintran6@gmail.com](mailto:hintran6@gmail.com)
