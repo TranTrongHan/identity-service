@@ -19,6 +19,9 @@ spring:
     clean-disabled: true
 
 identity:
+  security:
+    jwt:
+      clock-skew: 60s
   setup:
     enabled: ${IDENTITY_SETUP_ENABLED:false}
     secret: ${IDENTITY_SETUP_SECRET:}

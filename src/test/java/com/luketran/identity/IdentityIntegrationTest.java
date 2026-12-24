@@ -232,18 +232,40 @@ class IdentityIntegrationTest {
         assertHs512LoginToken(adminToken, identityKey, "IDENTITY");
 
         String sampleKey = RandomHelper.generateSecretKey(128);
-        DocumentContext app = request(POST, APPS, adminToken, """
-                {"code":"HANTRAN_SAMPLE","name":"Sample","signingKey":"%s"}
-                """.formatted(sampleKey), 200);
-        UUID sampleId = UUID.fromString(app.read("$.data"));
-        jdbc.update("""
-                insert into app_access (id, account_id, app_id, scope, created_at, updated_at)
-                values (?, ?, ?, 'greeting.read', now(), now())
-                """, UUID.randomUUID(), adminId, sampleId);
+        createAppWithAdminAccess(adminToken, "HANTRAN_SAMPLE", sampleKey);
         String sampleToken = request(POST, "/Identity/Login/Password", null, """
                 {"username":"itadmin","password":"test-password","appCode":"HANTRAN_SAMPLE"}
                 """, 200).read("$.data.accessToken");
         assertHs512LoginToken(sampleToken, sampleKey, "HANTRAN_SAMPLE");
+    }
+
+    @Test
+    void loginWithInvalidStoredKeyReturnsInternalErrorWithoutCreatingSession() {
+        String token = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        UUID appId = createAppWithAdminAccess(token, "LEGACY", RandomHelper.generateSecretKey(64));
+        String shortKey = RandomHelper.generateSecretKey(32);
+        assertThat(jdbc.update("update app set signing_key = ? where id = ?", shortKey, appId)).isOne();
+
+        var error = request(POST, "/Identity/Login/Password", null, """
+                {"username":"itadmin","password":"test-password","appCode":"LEGACY"}
+                """, 500);
+
+        assertError(error, "INTERNAL_ERROR");
+        assertThat(error.jsonString()).doesNotContain(shortKey, "HS512", "IllegalStateException");
+        assertThat(jdbc.queryForObject("select count(*) from account_session where app_id = ?",
+                Long.class, appId)).isZero();
+    }
+
+    private UUID createAppWithAdminAccess(String token, String code, String key) {
+        DocumentContext app = request(POST, APPS, token, """
+                {"code":"%s","name":"%s","signingKey":"%s"}
+                """.formatted(code, code, key), 200);
+        UUID appId = UUID.fromString(app.read("$.data"));
+        jdbc.update("""
+                insert into app_access (id, account_id, app_id, scope, created_at, updated_at)
+                values (?, ?, ?, 'greeting.read', now(), now())
+                """, UUID.randomUUID(), adminId, appId);
+        return appId;
     }
 
     private void assertHs512LoginToken(String token, String signingKey, String issuer) {
@@ -320,6 +342,21 @@ class IdentityIntegrationTest {
     @Test
     void rejectsUnknownSession() {
         assertError(refresh(UUID.randomUUID().toString(), 401), "SESSION_INVALID");
+    }
+
+    @Test
+    void rejectsShortSigningKeyWithoutExposingItOrCreatingApp() {
+        String token = login("itadmin", "test-password", 200).read("$.data.accessToken");
+        String shortKey = "a".repeat(63);
+        var error = request(POST, APPS, token, """
+                {"code":"SHORT_KEY","name":"Short key","signingKey":"%s"}
+                """.formatted(shortKey), 400);
+        assertError(error, "VALIDATION_ERROR");
+        assertThat(error.read("$.data[0].field", String.class)).isEqualTo("signingKey");
+        assertThat(error.read("$.data[0].message", String.class))
+                .isEqualTo("Signing key phải có ít nhất 64 byte UTF-8");
+        assertThat(error.jsonString()).doesNotContain(shortKey);
+        assertThat(jdbc.queryForObject("select count(*) from app where code = 'SHORT_KEY'", Long.class)).isZero();
     }
 
     @Test

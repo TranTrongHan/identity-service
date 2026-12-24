@@ -1,5 +1,6 @@
 package com.luketran.identity.dto.request;
 
+import com.luketran.identity.validation.ValidSigningKey;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
@@ -22,8 +23,9 @@ public class AppCreateRequest {
     private String description;
 
     @NotBlank(message = "Signing key không được để trống")
-    @Schema(description = "Signing key cho JWT (128 ký tự)")
-    @Size(min = 32, max = 128)
+    @Schema(description = "Signing key cho JWT HS512, tối thiểu 64 byte UTF-8 và tối đa 128 ký tự")
+    @Size(max = 128)
+    @ValidSigningKey
     private String signingKey;
 
     @Positive(message = "Token lifetime phải lớn hơn 0")

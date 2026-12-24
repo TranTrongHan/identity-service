@@ -3,13 +3,12 @@ package com.luketran.identity.service.impl;
 import com.luketran.identity.entity.Account;
 import com.luketran.identity.entity.App;
 import com.luketran.identity.entity.AppRole;
+import com.luketran.identity.security.SigningKeyPolicy;
 import com.luketran.identity.service.TokenService;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
@@ -27,14 +26,11 @@ public class TokenServiceImpl implements TokenService {
     @Override
     public String generateAccessToken(Account account, App app, AppRole role, String effectiveScope) {
 
-        // 1. Tạo signing key từ app.signingKey (128 chars → 512 bits, đủ cho HS256)
-        SecretKey key = Keys.hmacShaKeyFor(app.getSigningKey().getBytes(StandardCharsets.UTF_8));
+        SecretKey key = SigningKeyPolicy.requireSigningKey(app.getSigningKey());
 
-        // 2. Compute expiry
         Instant now = Instant.now();
         Instant expiry = now.plus(app.getTokenLifetimeMinutes(), ChronoUnit.MINUTES);
 
-        // 3. Build claims
         Map<String, Object> claims = new HashMap<>();
         claims.put("id", account.getId().toString());
         claims.put("name", account.getName());
@@ -50,13 +46,12 @@ public class TokenServiceImpl implements TokenService {
 
         claims.put("scope", effectiveScope);
 
-        // 4. Build JWT (tương đương: new JwtSecurityToken(issuer, expires, signingCredentials, claims))
         return Jwts.builder()
                 .issuer(app.getCode())           // issuer = app code (dùng để resolve signing key khi validate)
                 .issuedAt(Date.from(now))         // iat
                 .expiration(Date.from(expiry))    // exp
                 .claims(claims)                   // custom claims
-                .signWith(key)                    // HMAC-SHA256
+                .signWith(key, Jwts.SIG.HS512)
                 .compact();                       // serialize → "eyJhbG..."
     }
 }
