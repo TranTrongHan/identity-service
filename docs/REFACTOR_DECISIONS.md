@@ -1,6 +1,6 @@
 # Quyết định kỹ thuật cho đợt refactor Identity Service
 
-**Trạng thái** — Đã nghiệm thu cả 7 bước trên nhánh `codex/simplify-identity-service`. Xem [mục lục ôn phỏng vấn](../src/main/java/com/luketran/identity/INTERVIEW.md).
+**Trạng thái** — Đã nghiệm thu cả 7 bước trên nhánh `codex/simplify-identity-service`.
 
 ## Nghiệm thu bước 7
 
